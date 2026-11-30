@@ -9,7 +9,10 @@
 //! Space launches the ball and starts again after a win or a loss.
 //! Escape quits.
 
-use foxtk::prelude::*;
+#[path = "host/love.rs"]
+mod love;
+
+use love::{Game, Graphics};
 
 mod model {
     pub const WORLD_W: f32 = 240.0;

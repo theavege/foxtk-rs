@@ -1,19 +1,24 @@
-//! A LÖVE-style game loop on a FOX canvas.
+//! LÖVE-style loop shared by the game examples. Not a `foxtk` API.
 //!
 //! A game implements [`Game`]. [`Game::run`] opens one window and calls
 //! `load`, then `update(dt)`, `draw`, `keypressed`, `keyreleased`, and the
 //! mouse callbacks. `dt` is the seconds since the previous timer firing.
+//!
+//! Key names come from FOX keysyms. Those values are the X11 keysyms
+//! (`0xFF51` is Left). This table only names the keys the examples use.
+//! The 3×5 bitmap font is the same kind of example helper.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use crate::prelude::{Color, DrawableExt, Layout, ObjectExt, WindowExt};
+use foxtk::prelude::{Color, DrawableExt, Layout, ObjectExt, WindowExt};
+use foxtk::{Canvas, DCWindow};
 
 /// Drawing commands for one paint. Coordinates are canvas pixels.
 pub struct Graphics<'a> {
-    canvas: &'a crate::Canvas,
-    dc: &'a crate::DCWindow,
+    canvas: &'a Canvas,
+    dc: &'a DCWindow,
 }
 
 impl Graphics<'_> {
@@ -35,6 +40,7 @@ impl Graphics<'_> {
         }
     }
 
+    #[allow(dead_code)] // snake does not draw circles
     pub fn circle(&self, x: f32, y: f32, radius: f32) {
         let diameter = (radius * 2.0).max(2.0) as i32;
         self.dc.fill_arc(
@@ -97,9 +103,9 @@ pub trait Game: Default + 'static {
 
     /// Open the window and run until it closes.
     fn run(name: &str, title: &str, width: i32, height: i32) -> i32 {
-        let app = crate::App::new(name, "FoxTest");
-        let window = crate::MainWindow::new(&app, title, width, height);
-        let canvas = crate::Canvas::new(&window);
+        let app = foxtk::App::new(name, "foxtk");
+        let window = foxtk::MainWindow::new(&app, title, width, height);
+        let canvas = Canvas::new(&window);
         canvas.set_layout(Layout::Fill);
         let game = Rc::new(RefCell::new(Self::default()));
         game.borrow_mut().load();
@@ -132,7 +138,7 @@ pub trait Game: Default + 'static {
                 }
                 6 => {
                     canvas.set_focus();
-                    let dc = crate::DCWindow::new(&canvas);
+                    let dc = DCWindow::new(&canvas);
                     {
                         let mut graphics = Graphics {
                             canvas: &canvas,

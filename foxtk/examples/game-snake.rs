@@ -9,7 +9,10 @@
 //! the time since the previous tick, as in LÖVE. Space starts again
 //! after a crash. Escape quits.
 
-use foxtk::prelude::*;
+#[path = "host/love.rs"]
+mod love;
+
+use love::{Game, Graphics};
 
 const COLS: i32 = 32;
 const ROWS: i32 = 24;

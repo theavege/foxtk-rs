@@ -88,6 +88,12 @@ FOX owns the GUI event loop. `App::run` enters it, and native event callbacks ar
 
 Events sent on the UI thread schedule a FOX chore. A worker thread only sends through the channel; it does not call FOX. A repeating 50 ms timeout polls for worker-thread messages because FOX scheduling functions are restricted to the UI thread in this implementation. Therefore worker messages can have up to approximately one poll interval of additional dispatch latency. `Stop` deactivates the sender/scheduler; the mount handle remains responsible for removing registered FOX sources.
 
+### 5.2 Game examples
+
+`Component` is the opt-in event, model, and `update` loop for widget programs. It stays in the prelude because it sits beside FOX targets and `with_callback`.
+
+The snake, arkanoid, and minesweeper examples do not use it. They share a LÖVE-style canvas loop in `foxtk/examples/host/love.rs`: `load`, `update(dt)`, `draw`, and keyboard and mouse callbacks. That file also has a 3×5 bitmap font and a small table of FOX keysyms (`0xFF51` is Left). It is example code. `foxtk` does not export it, and the prelude does not grow to include it.
+
 ## 6. Build and platform contract
 
 The supported build targets declared by `foxtk-sys` are Linux, macOS, and Windows. The README currently describes Linux and Windows as supported and macOS as experimental pending CI validation. The default path builds a pinned FOX source release locally. Build prerequisites and platform caveats are documented in the root README and `.github/workflows` scripts.
@@ -152,6 +158,7 @@ foxtk/src/support.rs       strings, argv, and callback support
 foxtk/src/widgets/         safe-ish typed wrapper surface by widget family
 docs/                      focused widget and toolkit notes
 foxtk/examples/             runnable examples and component showcase
+foxtk/examples/host/love.rs canvas loop for the game examples; not crate API
 .github/workflows/          platform setup/build automation
 ```
 
