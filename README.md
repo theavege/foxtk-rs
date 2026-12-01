@@ -73,11 +73,11 @@ is not yet a supported platform. GUI examples need a display server to run.
 
 Build the library and examples with `cargo build -p foxtk --examples`. Run the
 standalone calculator and text editor examples with `cargo run -p foxtk
---example calculator` and `cargo run -p foxtk --example adie`. These are compact
+--example fox-calculator` and `cargo run -p foxtk --example fox-adie`. These are compact
 Rust examples inspired by FOX Calculator and Adie; they demonstrate arithmetic,
 file open/save, and the project's `Component` trait, not full feature parity
 with the FOX applications. The component showcase is available with
-`cargo run -p foxtk --example simple`.
+`cargo run -p foxtk --example advanced`.
 
 ## Object lifetime
 
@@ -105,10 +105,10 @@ Null does not construct a handle.
 ## Components
 
 `Component::mount` returns a `ComponentMount`; keep it alive while the component
-is mounted. Dropping it unregisters the FOX chore and event pump. GUI-thread
-events are dispatched through FOX idle chores, while messages sent by worker
-threads are drained by a 50 ms event pump so worker threads never call FOX
-directly. `ComponentOutcome::Changed` refreshes the view,
+is mounted. Dropping it unregisters the FOX chore and worker wake source.
+GUI-thread events are dispatched through FOX idle chores, while worker-thread
+messages wake FOX through an input source; worker threads never call FOX GUI
+APIs directly. `ComponentOutcome::Changed` refreshes the view,
 `ComponentOutcome::Unchanged` skips that refresh, and
 `ComponentOutcome::Stop` deactivates the component and rejects later sends.
 Nested components must retain their own mount handles for as long as their
@@ -221,7 +221,12 @@ follows FOX's parent hierarchy; see [Object lifetime](README.md#object-lifetime)
 
 ## Release plan
 
-The tree is `0.0.8`. [crates.io](https://crates.io/crates/foxtk) has `0.0.2` and `0.0.3` only. There is no git tag and no GitHub release. `0.0.4` through `0.0.8` were version bumps, not publishes. Until 1.0.0, a new minor version may break the API. `foxtk` and `foxtk-sys` always ship as the same version, and `foxtk` depends on that `foxtk-sys` with `=`.
+The workspace manifests are `0.0.9`; both `foxtk` and `foxtk-sys` use that
+version. [crates.io](https://crates.io/crates/foxtk) has `0.0.2` and `0.0.3`
+only. There is no git tag and no GitHub release for `0.0.9` yet. `0.0.4`
+through `0.0.8` were version bumps, not publishes. Until 1.0.0, a new minor
+version may break the API. `foxtk` depends on the matching `foxtk-sys` version
+with `=`.
 
 Release from `main` only, after `alpha/9` has been merged and the Make workflow is green on Linux and Windows. Publish `foxtk-sys` first, then `foxtk`. The GitHub release notes are the changelog.
 
@@ -250,18 +255,18 @@ Already on `alpha/9`, still to merge to `main`: the module split, library tests 
 - [ ] README shows `cargo add foxtk` and the Linux and Windows build requirements
 - [ ] `calculator`, `adie`, and `simple` build in CI
 - [ ] rustdoc builds on docs.rs
-- [ ] these limits are part of the crate docs, not only this file: most widgets do not borrow their parent, worker messages wait on a 50 ms poll, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)
+- [ ] these limits are part of the crate docs, not only this file: most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)
 
 ### 0.2.0 — wake the UI thread
 
-- [ ] `ComponentSender::send` from a worker wakes FOX without waiting for the 50 ms poll, and does not call `addChore` off the UI thread
-- [ ] `ComponentOutcome::Stop` removes the chore and the poll, instead of leaving the timer armed until the mount is dropped
+- [x] `ComponentSender::send` from a worker wakes FOX without waiting for a poll, and does not call `addChore` off the UI thread
+- [x] `ComponentOutcome::Stop` removes the chore and worker wake source immediately
 
 ### 0.3.0 — ownership
 
 - [x] a child wrapper that can name its parent borrows it, or the docs and a test say why it cannot
 - [x] `ObjectExt::from_raw` stays unsafe
-- [ ] dropping a `ComponentMount` still cancels that component's chore and poll
+- [x] dropping a `ComponentMount` cancels that component's chore and worker wake source
 
 ### 1.0.0 — stable
 

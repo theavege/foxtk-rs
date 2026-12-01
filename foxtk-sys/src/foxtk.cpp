@@ -7,6 +7,14 @@
 #include "foxtk.h"
 #include <type_traits>
 #include <utility>
+#include <new>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 // ============================================================================
 // ERROR HANDLING MACROS
@@ -566,6 +574,138 @@ CChoreMap[] = {
   FXMAPFUNC(SEL_CHORE, CChore::SEL_CHORE, CChore::onChore),
 };
 FXIMPLEMENT(CChore, FXObject, CChoreMap, ARRAYNUMBER(CChoreMap))
+
+class CWakeup : public FXObject
+{
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+  FXDECLARE(CWakeup)
+#pragma GCC diagnostic pop
+protected:
+  CWakeup() {}
+
+private:
+  FXApp* app = nullptr;
+  CbTimer callback = nullptr;
+  CbDrop drop = nullptr;
+  void* context = nullptr;
+  bool running = false;
+  bool cancelled = false;
+  bool registered = false;
+#ifdef _WIN32
+  HANDLE event = nullptr;
+#else
+  int read_fd = -1;
+  int write_fd = -1;
+#endif
+
+public:
+  enum
+  {
+    ID_WAKEUP
+  };
+  CWakeup(FXApp* owner, CbTimer cb, void* ctx, CbDrop drop_fn)
+    : app(owner)
+    , callback(cb)
+    , drop(drop_fn)
+    , context(ctx)
+  {
+  }
+  ~CWakeup() override
+  {
+#ifdef _WIN32
+    if (event)
+      CloseHandle(event);
+#else
+    if (read_fd >= 0)
+      ::close(read_fd);
+    if (write_fd >= 0)
+      ::close(write_fd);
+#endif
+    if (drop)
+      drop(context);
+  }
+  bool open()
+  {
+#ifdef _WIN32
+    event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!event)
+      return false;
+    registered = app->addInput(event, INPUT_READ, this, ID_WAKEUP);
+#else
+    int descriptors[2];
+    if (::pipe(descriptors) != 0)
+      return false;
+    read_fd = descriptors[0];
+    write_fd = descriptors[1];
+    const int flags = fcntl(read_fd, F_GETFL, 0);
+    if (flags < 0 || fcntl(read_fd, F_SETFL, flags | O_NONBLOCK) < 0)
+      return false;
+    registered = app->addInput(read_fd, INPUT_READ, this, ID_WAKEUP);
+#endif
+    return registered;
+  }
+  bool signal()
+  {
+#ifdef _WIN32
+    return event && SetEvent(event) != 0;
+#else
+    const char byte = 1;
+    for (;;) {
+      const auto written = ::write(write_fd, &byte, sizeof(byte));
+      if (written == sizeof(byte))
+        return true;
+      if (written < 0 && errno == EINTR)
+        continue;
+      if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        return true;
+      return false;
+    }
+#endif
+  }
+  long onInput(FXObject* target, FXSelector, void*)
+  {
+#ifndef _WIN32
+    char bytes[128];
+    for (;;) {
+      const auto count = ::read(read_fd, bytes, sizeof(bytes));
+      if (count > 0)
+        continue;
+      if (count < 0 && errno == EINTR)
+        continue;
+      break;
+    }
+#endif
+    long result = 0;
+    running = true;
+    if (callback)
+      result = callback(as_raw<FXApp>(target), context);
+    running = false;
+    if (cancelled)
+      delete this;
+    return result;
+  }
+  void cancel(FXApp* owner)
+  {
+    cancelled = true;
+    if (registered) {
+#ifdef _WIN32
+      owner->removeInput(event, INPUT_READ);
+#else
+      owner->removeInput(read_fd, INPUT_READ);
+#endif
+      registered = false;
+    }
+    if (!running)
+      delete this;
+  }
+};
+
+FXDEFMAP(CWakeup)
+CWakeupMap[] = {
+  FXMAPFUNC(SEL_IO_READ, CWakeup::ID_WAKEUP, CWakeup::onInput),
+};
+FXIMPLEMENT(CWakeup, FXObject, CWakeupMap, ARRAYNUMBER(CWakeupMap))
 
 class CMouseTarget : public CWrapperTarget
 {
@@ -1198,6 +1338,31 @@ extern "C"
   {
     auto chore = reinterpret_cast<CChore*>(handle);
     chore->cancel(self);
+  }
+  FXWakeup* FXApp_add_wakeup(FXApp* self, CbTimer cb, void* ctx, CbDrop drop)
+  {
+    auto wakeup = new (std::nothrow) CWakeup(self, cb, ctx, drop);
+    if (!wakeup) {
+      if (drop)
+        drop(ctx);
+      return nullptr;
+    }
+    if (!wakeup->open()) {
+      delete wakeup;
+      return nullptr;
+    }
+    return reinterpret_cast<FXWakeup*>(wakeup);
+  }
+  int FXWakeup_signal(FXWakeup* handle)
+  {
+    auto wakeup = reinterpret_cast<CWakeup*>(handle);
+    return wakeup && wakeup->signal();
+  }
+  void FXApp_remove_wakeup(FXApp* self, FXWakeup* handle)
+  {
+    auto wakeup = reinterpret_cast<CWakeup*>(handle);
+    if (wakeup)
+      wakeup->cancel(self);
   }
 
   //~ FXCursor.h

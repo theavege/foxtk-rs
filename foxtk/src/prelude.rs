@@ -39,14 +39,25 @@ impl<E> ComponentSender<E> {
         if !scheduler.active {
             return Err(mpsc::SendError(message));
         }
-        self.channel.send(message)?;
-        if thread::current().id() == scheduler.ui_thread && !scheduler.scheduled {
+        if thread::current().id() == scheduler.ui_thread {
+            self.channel.send(message)?;
+            if scheduler.scheduled {
+                return Ok(());
+            }
             scheduler.scheduled = true;
             unsafe {
                 FXApp_schedule_chore(scheduler.app as *mut FXApp, scheduler.chore as *mut FXChore);
             }
+            return Ok(());
         }
-        Ok(())
+        if !scheduler.scheduled {
+            let signaled = unsafe { FXWakeup_signal(scheduler.wakeup as *mut FXWakeup) != 0 };
+            if !signaled {
+                return Err(mpsc::SendError(message));
+            }
+            scheduler.scheduled = true;
+        }
+        self.channel.send(message)
     }
 }
 
@@ -55,6 +66,7 @@ pub type Sender<E> = ComponentSender<E>;
 struct ComponentScheduler {
     app: usize,
     chore: usize,
+    wakeup: usize,
     ui_thread: ThreadId,
     active: bool,
     scheduled: bool,
@@ -62,21 +74,28 @@ struct ComponentScheduler {
 
 #[must_use = "keep the mount handle alive while the component is mounted"]
 pub struct ComponentMount {
-    app: NonNull<FXApp>,
-    chore: NonNull<FXChore>,
-    timeout: NonNull<FXTimeout>,
     scheduler: Arc<Mutex<ComponentScheduler>>,
     _not_send: PhantomData<Rc<()>>,
 }
 
 impl Drop for ComponentMount {
     fn drop(&mut self) {
-        let mut scheduler = self.scheduler.lock().unwrap();
-        scheduler.active = false;
-        unsafe {
-            FXApp_remove_chore(self.app.as_ptr(), self.chore.as_ptr());
-            FXApp_remove_timeout(self.app.as_ptr(), self.timeout.as_ptr());
+        deactivate_component_scheduler(&self.scheduler);
+    }
+}
+
+fn deactivate_component_scheduler(scheduler: &Arc<Mutex<ComponentScheduler>>) {
+    let (app, chore, wakeup) = {
+        let mut scheduler = scheduler.lock().unwrap();
+        if !scheduler.active {
+            return;
         }
+        scheduler.active = false;
+        (scheduler.app, scheduler.chore, scheduler.wakeup)
+    };
+    unsafe {
+        FXApp_remove_chore(app as *mut FXApp, chore as *mut FXChore);
+        FXApp_remove_wakeup(app as *mut FXApp, wakeup as *mut FXWakeup);
     }
 }
 
@@ -661,9 +680,6 @@ pub trait RangerExt: WindowExt {
     }
 }
 
-/// FOX 1.6 `FXApp::addTimeout` takes milliseconds. This polls for a `send`
-/// from a thread other than the UI thread, which must not call `addChore`.
-const COMPONENT_POLL_MS: u32 = 50;
 type ComponentDispatchSlot = Rc<RefCell<Option<Box<dyn FnMut()>>>>;
 
 pub trait Component: Sized + 'static {
@@ -684,6 +700,7 @@ pub trait Component: Sized + 'static {
         let scheduler = Arc::new(Mutex::new(ComponentScheduler {
             app: app_ptr.as_ptr() as usize,
             chore: 0,
+            wakeup: 0,
             ui_thread: thread::current().id(),
             active: true,
             scheduled: false,
@@ -705,28 +722,24 @@ pub trait Component: Sized + 'static {
             panic!("FOX failed to allocate a component chore");
         });
         scheduler.lock().unwrap().chore = chore.as_ptr() as usize;
-        let timeout_context =
-            component_callback_context(dispatch_slot.clone(), Some(scheduler.clone()), false);
-        let timeout = NonNull::new(unsafe {
-            FXApp_add_timeout(
+        let wakeup_context =
+            component_callback_context(dispatch_slot.clone(), Some(scheduler.clone()), true);
+        let wakeup = NonNull::new(unsafe {
+            FXApp_add_wakeup(
                 app_ptr.as_ptr(),
                 Some(super::ctimer_callback::<super::App>),
-                COMPONENT_POLL_MS,
-                timeout_context,
+                wakeup_context,
                 Some(super::drop_callback_context::<Box<dyn FnMut(super::App) -> bool>>),
             )
         });
-        let Some(timeout) = timeout else {
+        let Some(wakeup) = wakeup else {
             unsafe {
-                super::drop_callback_context::<Box<dyn FnMut(super::App) -> bool>>(timeout_context);
                 FXApp_remove_chore(app_ptr.as_ptr(), chore.as_ptr());
             }
-            panic!("FOX failed to allocate a component event pump");
+            panic!("FOX failed to allocate a component wakeup source");
         };
+        scheduler.lock().unwrap().wakeup = wakeup.as_ptr() as usize;
         let mount = ComponentMount {
-            app: app_ptr,
-            chore,
-            timeout,
             scheduler: scheduler.clone(),
             _not_send: PhantomData,
         };
@@ -744,7 +757,7 @@ pub trait Component: Sized + 'static {
                     ComponentOutcome::Unchanged => {}
                     ComponentOutcome::Changed => changed = true,
                     ComponentOutcome::Stop => {
-                        scheduler.lock().unwrap().active = false;
+                        deactivate_component_scheduler(&scheduler);
                         break;
                     }
                 }

@@ -294,6 +294,8 @@ extern "C"
   // it and free the internal target object — there is no other way to stop
   // or free one, so a caller that never calls FXApp_remove_timeout leaks it
   // for the lifetime of the app.
+  // These synthetic handles refer to the wrapper-owned targets, not FOX
+  // classes, and must be released with their matching remove function.
   // FXTimeout has no real FOX counterpart to alias -- it's this
   // wrapper's own synthetic handle (see FXApp_add_timeout below) -- so
   // it always needs a real declaration, unlike every other
@@ -301,12 +303,16 @@ extern "C"
   // being visible in C++ mode.
   typedef struct FXTimeout FXTimeout;
   typedef struct FXChore FXChore;
+  typedef struct FXWakeup FXWakeup;
   FXTimeout* FXApp_add_timeout(FXApp* self, CbTimer cb, unsigned ms, void* ctx,
                                CbDrop drop);
   void FXApp_remove_timeout(FXApp* self, FXTimeout* handle);
   FXChore* FXApp_add_chore(FXApp* self, CbTimer cb, void* ctx, CbDrop drop);
   void FXApp_schedule_chore(FXApp* self, FXChore* handle);
   void FXApp_remove_chore(FXApp* self, FXChore* handle);
+  FXWakeup* FXApp_add_wakeup(FXApp* self, CbTimer cb, void* ctx, CbDrop drop);
+  int FXWakeup_signal(FXWakeup* handle);
+  void FXApp_remove_wakeup(FXApp* self, FXWakeup* handle);
 
   //~ FXToolTip.h
   FOXTK_OPAQUE(FXToolTip)
