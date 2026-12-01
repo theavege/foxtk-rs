@@ -9,10 +9,6 @@
 //! Space launches the ball and starts again after a win or a loss.
 //! Escape quits.
 
-#[path = "host/love.rs"]
-mod love;
-
-use love::{Game, Graphics};
 
 mod model {
     pub const WORLD_W: f32 = 240.0;
@@ -467,6 +463,8 @@ mod model {
         }
     }
 }
+
+use foxtk::{Game, Graphics};
 
 impl Game for model::World {
     fn update(&mut self, dt: f32) {

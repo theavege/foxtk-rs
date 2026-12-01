@@ -9,10 +9,6 @@
 //! the time since the previous tick, as in LÖVE. Space starts again
 //! after a crash. Escape quits.
 
-#[path = "host/love.rs"]
-mod love;
-
-use love::{Game, Graphics};
 
 const COLS: i32 = 32;
 const ROWS: i32 = 24;
@@ -291,6 +287,8 @@ mod model {
         const STEP_TIME: f32 = super::STEP;
     }
 }
+
+use foxtk::{Game, Graphics};
 
 impl Game for model::World {
     fn update(&mut self, dt: f32) {

@@ -24,6 +24,7 @@ where
 /// FOX keeps the pointer and writes the terminating null at `argv[argc]`,
 /// one past the last argument. The extra slot is that null. Both the
 /// pointer buffer and the strings have to outlive the `FXApp`.
+#[derive(Debug)]
 pub(crate) struct FoxArgv {
     _owned: Vec<CString>,
     ptrs: Vec<*mut c_char>,

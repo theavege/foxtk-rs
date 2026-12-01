@@ -12,8 +12,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use foxtk::prelude::{Color, DrawableExt, Layout, ObjectExt, WindowExt};
-use foxtk::{Canvas, DCWindow};
+use super::prelude::{Color, DrawableExt, Layout, ObjectExt, WindowExt};
+use super::{Canvas, DCWindow};
 
 /// Drawing commands for one paint. Coordinates are canvas pixels.
 pub struct Graphics<'a> {
@@ -103,8 +103,8 @@ pub trait Game: Default + 'static {
 
     /// Open the window and run until it closes.
     fn run(name: &str, title: &str, width: i32, height: i32) -> i32 {
-        let app = foxtk::App::new(name, "foxtk");
-        let window = foxtk::MainWindow::new(&app, title, width, height);
+        let app = super::App::new(name, "foxtk");
+        let window = super::MainWindow::new(&app, title, width, height);
         let canvas = Canvas::new(&window);
         canvas.set_layout(Layout::Fill);
         let game = Rc::new(RefCell::new(Self::default()));

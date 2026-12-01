@@ -2,6 +2,10 @@
 
 pub mod enums;
 pub mod prelude;
+#[cfg(feature = "game")]
+mod game;
+#[cfg(feature = "game")]
+pub use game::*;
 
 #[macro_use]
 mod macros;

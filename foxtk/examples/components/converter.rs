@@ -56,7 +56,7 @@ impl Component for Converter {
         let gb = foxtk::GroupBox::new(prt, "Converter");
         let hf = foxtk::HorizontalFrame::new(&gb);
         Self {
-            cel: foxtk::TextField::new(prt).with_callback({
+            cel: foxtk::TextField::new(&hf).with_callback({
                 let sender = sender.clone();
                 move |wgt| {
                     if wgt.has_focus() {
@@ -66,7 +66,7 @@ impl Component for Converter {
                     false
                 }
             }),
-            far: foxtk::TextField::new(prt).with_callback({
+            far: foxtk::TextField::new(&hf).with_callback({
                 let sender = sender.clone();
                 move |wgt| {
                     if wgt.has_focus() {

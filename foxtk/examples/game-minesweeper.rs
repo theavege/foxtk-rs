@@ -9,10 +9,7 @@
 //! zero opens its neighbors. The right button flags a cell. Space starts
 //! again after a win or a loss. Escape quits.
 
-#[path = "host/love.rs"]
-mod love;
-
-use love::{Game, Graphics};
+use foxtk::{Game, Graphics};
 
 mod model {
     pub const COLS: i32 = 9;
