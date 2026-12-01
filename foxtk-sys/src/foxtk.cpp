@@ -1825,6 +1825,10 @@ extern "C"
   {
     return make_widget<FXDCPrint, FXApp>(app);
   }
+  void FXDCPrint_free(FXDCPrint* self)
+  {
+    delete self;
+  }
 
   //~ FXColorDialog.h
   FXColorDialog* FXColorDialog_new(FXWindow* owner, const char* title)

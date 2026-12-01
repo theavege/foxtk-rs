@@ -81,14 +81,26 @@ with the FOX applications. The component showcase is available with
 
 ## Object lifetime
 
-FOX owns widgets through their parent windows and ultimately the application.
-Keep the `App` and each widget's parent alive for as long as you use that
-widget. The current wrapper API does not encode this relationship in Rust
-lifetimes for most widgets, so storing a child wrapper beyond its parent's
-lifetime can leave a stale native pointer. `TreeItem` handles are an exception:
-they borrow their `TreeList`, and clearing the list requires mutable access.
-Creating a wrapper from an arbitrary native pointer through `ObjectExt::from_raw`
-is unsafe; callers must keep that pointer valid for the wrapper's entire use.
+FOX owns parented widgets. Rust does not free them, and a child such as
+`Button` does not borrow its parent. Callbacks rebuild wrappers with
+`ObjectExt::from_raw`, and a `Component` stores its view inside a `'static`
+dispatch closure, so a `Button<'parent>` cannot be named there. That is the
+0.3.0 exception: borrow only where the type can name what it uses.
+
+`Timeout<'app>` borrows the `App` and unregisters the timer on drop.
+`TreeItem` borrows its `TreeList`. `DCWindow` borrows the drawable it paints,
+and `DCPrint` borrows the `App`; both are bridge allocations, not child
+widgets, so drop calls the matching `FXDC*_free`. Forgetting `finish` does not
+leak a `DCWindow`.
+
+`App::new` is once per process. FOX keeps the `argv` pointer, so the `App`
+holds that vector in a process `OnceLock` instead of leaking it with
+`mem::forget`. A second `App::new` panics. Dropping an `App` handle does not
+destroy the `FXApp` and does not free `argv`.
+
+`ObjectExt::from_raw` is unsafe. The pointer must be a non-null live object of
+the wrapper's native type and must stay valid for every use of the wrapper.
+Null does not construct a handle.
 
 ## Components
 
@@ -247,8 +259,8 @@ Already on `alpha/9`, still to merge to `main`: the module split, library tests 
 
 ### 0.3.0 — ownership
 
-- [ ] a child wrapper that can name its parent borrows it, or the docs and a test say why it cannot
-- [ ] `ObjectExt::from_raw` stays unsafe
+- [x] a child wrapper that can name its parent borrows it, or the docs and a test say why it cannot
+- [x] `ObjectExt::from_raw` stays unsafe
 - [ ] dropping a `ComponentMount` still cancels that component's chore and poll
 
 ### 1.0.0 — stable

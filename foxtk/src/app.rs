@@ -1,8 +1,44 @@
 use crate::prelude::*;
-use crate::{FoxArgv, cstr_lossy, ctimer_callback, drop_callback_context, to_cstring};
+use crate::{
+    FoxArgv, cstr_lossy, ctimer_callback, drop_callback_context, require_handle, to_cstring,
+};
 use foxtk_sys::*;
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Argv FOX stores for the single process-wide `FXApp`.
+///
+/// Statics are not dropped, so this outlives `main` without `mem::forget`.
+/// Moving `FoxArgv` does not move the string or pointer buffers.
+static PROCESS_ARGV: OnceLock<FoxArgv> = OnceLock::new();
+static APP_CLAIMED: AtomicBool = AtomicBool::new(false);
+
+struct AppClaim {
+    armed: bool,
+}
+
+impl AppClaim {
+    fn arm() -> Self {
+        if APP_CLAIMED.swap(true, Ordering::AcqRel) {
+            panic!("App::new called twice; FOX allows a single FXApp");
+        }
+        Self { armed: true }
+    }
+
+    fn commit(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for AppClaim {
+    fn drop(&mut self) {
+        if self.armed {
+            APP_CLAIMED.store(false, Ordering::Release);
+        }
+    }
+}
 
 /// A repeating FOX timer. Dropping the handle cancels the timer and releases
 /// its callback; the borrowed app guarantees the timer cannot outlive it.
@@ -21,21 +57,56 @@ impl Drop for Timeout<'_> {
     }
 }
 
-impl_widget!(App,);
 /// The application object manages the message queue, timers, chores, signal handling, GUI updating, and other system facilities. Each FOX application will have exactly one application instance. Every FOX application will start by constructing one FXApp object prior to building the GUI.  Usually, the FXApp object is the last object to be deleted as well.
 ///
-/// Using the code below, the application object will be constructed on the stack and hence is automatically destroyed when the program terminates.  Also, when the application object is destroyed, all the windows and other resources it knows about are destroyed as well.
+/// `App::new` is once per process. FOX keeps the `argv` pointer, so every handle
+/// holds the process [`std::sync::OnceLock`] that owns that vector. Dropping a
+/// handle does not destroy the native application and does not free `argv`.
+/// A second `App::new` panics.
+pub struct App {
+    ptr: NonNull<FXApp>,
+    argv: &'static FoxArgv,
+}
+
+impl ObjectExt for App {
+    type T = FXApp;
+    fn as_raw(&self) -> *mut Self::T {
+        debug_assert!(std::ptr::eq(
+            self.argv,
+            PROCESS_ARGV.get().expect("process argv")
+        ));
+        self.ptr.as_ptr()
+    }
+    unsafe fn from_raw(obj: *mut Self::T) -> Self {
+        let ptr = require_handle("App::from_raw", obj);
+        let argv = PROCESS_ARGV.get().unwrap_or_else(|| {
+            panic!("App::from_raw: process argv is not installed; call App::new first")
+        });
+        Self { ptr, argv }
+    }
+}
+
 impl App {
     pub fn new(name: &str, vendor: &str) -> Self {
+        let claim = AppClaim::arm();
         let name = to_cstring(name);
         let vendor = to_cstring(vendor);
-        // FOX stores this argv and writes the terminating null at argv[argc].
-        // Forget it so those pointers stay valid for the life of the FXApp.
+        // FOX stores this argv and writes the terminating null at argv[argc]
+        // during this call. The move into the process slot keeps those
+        // allocations put; it is not forgotten.
         let mut args = FoxArgv::from_args(std::env::args());
         let argc = args.argc();
         let argv = args.argv();
-        std::mem::forget(args);
-        unsafe { Self::from_raw(FXApp_new(name.as_ptr(), vendor.as_ptr(), argc, argv)) }
+        let raw = unsafe { FXApp_new(name.as_ptr(), vendor.as_ptr(), argc, argv) };
+        let Some(ptr) = NonNull::new(raw) else {
+            panic!("FXApp_new returned a null application");
+        };
+        claim.commit();
+        PROCESS_ARGV
+            .set(args)
+            .expect("process argv is installed with the single FXApp");
+        let argv = PROCESS_ARGV.get().expect("process argv was just installed");
+        Self { ptr, argv }
     }
     /// Repeating timer. `ms` is milliseconds, the unit of FOX 1.6
     /// `FXApp::addTimeout`. FOX 1.7 uses nanoseconds; this crate builds 1.6.

@@ -128,17 +128,20 @@ impl TreeList {
 }
 
 pub struct TreeItem<'tree>(
-    std::option::Option<NonNull<FXTreeItem>>,
+    NonNull<FXTreeItem>,
     std::marker::PhantomData<&'tree TreeList>,
 );
 
 impl ObjectExt for TreeItem<'_> {
     type T = FXTreeItem;
     fn as_raw(&self) -> *mut Self::T {
-        self.0.expect("Empty FXObject!").as_ptr()
+        self.0.as_ptr()
     }
     unsafe fn from_raw(ptr: *mut Self::T) -> Self {
-        Self(NonNull::new(ptr), std::marker::PhantomData)
+        Self(
+            crate::require_handle("TreeItem::from_raw", ptr),
+            std::marker::PhantomData,
+        )
     }
 }
 

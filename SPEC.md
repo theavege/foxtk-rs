@@ -61,13 +61,15 @@ The public API re-exports `App` and widget types at crate root and makes common 
 
 ## 4. Object model and ownership
 
-FOX's parent/child ownership remains authoritative. Widget wrapper values are handles around native pointers, not independent Rust-owned widget allocations. In the general widget API, Rust lifetimes do not encode the native parent relationship. Applications must therefore keep `App` and parent windows alive while using children. A stale wrapper may otherwise refer to an object already destroyed by FOX.
+FOX's parent/child ownership remains authoritative for widgets. Those wrappers are handles around native pointers, not Rust-owned allocations, and they do not borrow the parent. Callbacks rebuild them with `ObjectExt::from_raw`, and `Component` stores the view inside a `'static` dispatch closure, so a `Button<'parent>` API cannot be named. Applications must keep `App` and parent windows alive while using children. A stale wrapper may otherwise refer to an object already destroyed by FOX.
 
-`ObjectExt::from_raw` is unsafe because the caller must guarantee that the pointer has the expected native type and remains live for each use. `as_raw` exposes the underlying pointer for bridge calls and advanced integration.
+`ObjectExt::from_raw` stays unsafe. The caller must pass a non-null pointer of the wrapper's native type that remains live for each use. Null panics in `from_raw` and does not produce a handle that later fails in `as_raw`.
 
-Some APIs add local lifetime protection where practical: `Timeout<'app>` borrows its `App` and unregisters its FOX timeout on drop; tree item handles borrow their tree list so mutable clearing cannot overlap the borrow. These are specific guarantees and should not be assumed for every wrapper.
+Borrow where the type can name what it uses. `Timeout<'app>` borrows its `App` and unregisters its FOX timeout on drop. `TreeItem` borrows its tree list so mutable clearing cannot overlap the borrow. `DCWindow` borrows the drawable it paints, and `DCPrint` borrows the `App`. Those two are not widgets: the bridge allocates them, and drop calls `FXDCWindow_free` or `FXDCPrint_free`. Parent-owned widgets must not be freed by Rust.
 
-Creation generally takes a parent reference and immediately constructs a lightweight wrapper around the bridge's returned pointer. Wrapper `Drop` behavior is not a substitute for FOX parent ownership. Any future ownership redesign must avoid double-freeing native objects or changing FOX ownership semantics.
+`App::new` is once per process. FOX stores `argv`, including a write at `argv[argc]` during construction. That vector lives in a process `OnceLock` every `App` handle holds. It is not `mem::forget`'d, and a second `App::new` panics. Dropping a handle does not destroy the `FXApp` or free `argv` (the static is not dropped).
+
+Creation of a widget takes a parent reference and immediately constructs a lightweight wrapper around the bridge's returned pointer. Wrapper `Drop` is not a substitute for FOX parent ownership. Do not free a parent-owned object from Rust.
 
 ## 5. Event and callback model
 

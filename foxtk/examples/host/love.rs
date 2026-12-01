@@ -18,7 +18,7 @@ use foxtk::{Canvas, DCWindow};
 /// Drawing commands for one paint. Coordinates are canvas pixels.
 pub struct Graphics<'a> {
     canvas: &'a Canvas,
-    dc: &'a DCWindow,
+    dc: &'a DCWindow<'a>,
 }
 
 impl Graphics<'_> {

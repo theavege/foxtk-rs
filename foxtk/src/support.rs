@@ -57,6 +57,21 @@ impl FoxArgv {
     }
 }
 
+// SAFETY: `ptrs` aliases `_owned` and is not mutated after `App::new` publishes
+// the value. FOX writes `argv[argc]` only during `FXApp_new`, before that
+// publication. The buffers stay with this value across moves.
+unsafe impl Send for FoxArgv {}
+unsafe impl Sync for FoxArgv {}
+
+/// A null pointer is not a handle. Callers that used to wrap null got an
+/// empty value whose `as_raw` panicked later (`"Empty Button!"`).
+pub(crate) fn require_handle<T>(what: &'static str, ptr: *mut T) -> std::ptr::NonNull<T> {
+    match std::ptr::NonNull::new(ptr) {
+        Some(ptr) => ptr,
+        None => panic!("{what}: null pointer is not a handle"),
+    }
+}
+
 /// Copy a FOX `const char*` into an owned [`String`]. A null pointer is empty.
 pub(crate) fn cstr_lossy(ptr: *const std::ffi::c_char) -> String {
     if ptr.is_null() {
@@ -137,6 +152,21 @@ mod tests {
             assert_eq!(CStr::from_ptr(*ptr.add(2)).to_str().unwrap(), "keep");
             assert!((*ptr.add(3)).is_null());
         }
+    }
+
+    #[test]
+    fn argv_buffer_address_is_stable_across_move_into_a_slot() {
+        use std::sync::OnceLock;
+
+        let mut argv = FoxArgv::from_args(["foxtk", "keep"]);
+        let address = argv.ptrs.as_ptr() as usize;
+        let first = argv.ptrs[0] as usize;
+        let slot: OnceLock<FoxArgv> = OnceLock::new();
+        slot.set(argv).unwrap();
+        let stored = slot.get().unwrap();
+        assert_eq!(stored.ptrs.as_ptr() as usize, address);
+        assert_eq!(stored.ptrs[0] as usize, first);
+        assert!(stored.ptrs[stored.ptrs.len() - 1].is_null());
     }
 
     #[test]

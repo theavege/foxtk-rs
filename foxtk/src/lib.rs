@@ -9,7 +9,7 @@ mod macros;
 mod support;
 pub(crate) use support::{
     FoxArgv, HEIGHT, cmouse_callback, cstr_lossy, ctimer_callback, drop_callback_context,
-    to_cstring,
+    require_handle, to_cstring,
 };
 
 mod app;

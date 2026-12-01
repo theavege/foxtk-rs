@@ -368,10 +368,13 @@ FXId_get_id(const FXId* self);
   //~ FXDCPrint.h
   FOXTK_OPAQUE(FXDCPrint)
   FXDCPrint* FXDCPrint_new(FXApp* app);
+  // Not a child widget. The bridge allocates it; the caller frees it.
+  void FXDCPrint_free(FXDCPrint* self);
   EXT_DRAWING(FXDCPrint)
 
   //~ FXDCWindow.h
   FOXTK_OPAQUE(FXDCWindow)
+  // Not a child widget. The bridge allocates it; the caller frees it.
   FXDCWindow* FXDCWindow_new(FXDrawable* drawable);
   void FXDCWindow_free(FXDCWindow* self);
   void FXDCWindow_draw_arc(FXDCWindow* self,

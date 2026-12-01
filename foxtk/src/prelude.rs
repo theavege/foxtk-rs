@@ -117,8 +117,16 @@ pub trait ObjectExt: Sized {
     /// Construct a wrapper around a native pointer.
     ///
     /// # Safety
-    /// `ptr` must be a live pointer to the native type represented by `Self`
-    /// and must remain valid for every use of the returned wrapper.
+    /// `ptr` must be a non-null live pointer to the native type represented by
+    /// `Self` and must remain valid for every use of the returned wrapper.
+    /// Null does not construct a handle; this function panics instead of
+    /// returning a value whose later use fails with `"Empty Button!"`.
+    ///
+    /// Parent-owned widgets do not borrow the parent. Callbacks rebuild them
+    /// here, and a [`Component`] stores its view inside a `'static` dispatch
+    /// closure, so a lifetime on every child cannot be named. Borrow only where
+    /// the type can name what it uses: [`crate::Timeout`], [`crate::TreeItem`],
+    /// and [`crate::DCWindow`].
     unsafe fn from_raw(ptr: *mut Self::T) -> Self;
     /// Another wrapper for the same native object.
     fn alias(&self) -> Self {

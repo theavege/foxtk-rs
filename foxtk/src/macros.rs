@@ -1,16 +1,21 @@
 macro_rules! impl_widget {
     (@as $name:ident, $raw:ident, $($dep:ident),*) => {
-        pub struct $name(std::option::Option<std::ptr::NonNull<$raw>>);
+        // No parent lifetime. Callbacks rebuild this with `from_raw`, and a
+        // `Component` stores its view in a `'static` closure, so `Button<'parent>`
+        // cannot be named there. Null panics here instead of becoming an empty
+        // handle that fails later in `as_raw`.
+        pub struct $name(std::ptr::NonNull<$raw>);
 
         impl ObjectExt for $name {
             type T = $raw;
             fn as_raw(&self) -> *mut Self::T {
-                self.0
-                    .expect(concat!("Empty ", stringify!($name), "!"))
-                    .as_ptr()
+                self.0.as_ptr()
             }
             unsafe fn from_raw(obj: *mut Self::T) -> Self {
-                Self(std::ptr::NonNull::new(obj))
+                Self($crate::require_handle(
+                    concat!(stringify!($name), "::from_raw"),
+                    obj,
+                ))
             }
         }
 
