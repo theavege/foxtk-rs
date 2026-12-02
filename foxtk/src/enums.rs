@@ -214,14 +214,45 @@ pub enum RulerOrientation {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Color(u32);
 impl Color {
-    pub fn from_rgb(r: u32, g: u32, b: u32) -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(r, g, b) })
+    pub fn solarised_background() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(238, 232, 213) })
     }
-    pub fn from_rgba(r: u32, g: u32, b: u32, a: u32) -> Self {
-        Self(unsafe { foxtk_sys::fx_rgba(r, g, b, a) })
+    pub fn solarised_background2() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(253, 246, 227) })
+    }
+    pub fn solarised_foreground() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(7, 54, 66) })
+    }
+    pub fn solarised_red() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(220, 50, 47) })
+    }
+    pub fn solarised_magenta() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(211, 54, 130) })
+    }
+    pub fn solarised_blue() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(38, 139, 210) })
+    }
+    pub fn solarised_cyan() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(42, 161, 152) })
+    }
+    pub fn solarised_green() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(133, 153, 0) })
+    }
+    pub fn solarised_orange() -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(203, 75, 22) })
+    }
+    pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(r as u32, g as u32, b as u32) })
+    }
+    pub fn from_rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self(unsafe { foxtk_sys::fx_rgba(r as u32, g as u32, b as u32, a as u32) })
     }
     pub fn from_hex(hex: u32) -> Self {
-        Self::from_rgb((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff)
+        Self::from_rgb(
+            (hex >> 16) as u8 & 0xff,
+            (hex >> 8) as u8 & 0xff,
+            hex as u8 & 0xff,
+        )
     }
     /// A color already in FOX byte order, such as a value read from the registry.
     pub fn from_bits(bits: u32) -> Self {

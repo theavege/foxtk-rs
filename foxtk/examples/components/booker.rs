@@ -33,7 +33,7 @@ pub struct Booker {
     start: foxtk::TextField,
     back: foxtk::TextField,
     flight: foxtk::ListBox,
-    book: foxtk::Button,
+    _book: foxtk::Button,
 }
 
 impl Component for Booker {
@@ -115,7 +115,7 @@ impl Component for Booker {
                     false
                 }
             });
-        let book = foxtk::Button::new(&group, "Book")
+        let _book = foxtk::Button::new(&group, "Book")
             .with_width(WIDTH)
             .with_callback({
                 let sender = sender.clone();
@@ -130,7 +130,7 @@ impl Component for Booker {
             start,
             back,
             flight,
-            book,
+            _book,
         }
     }
 }

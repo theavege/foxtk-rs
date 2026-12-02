@@ -1,9 +1,9 @@
 #![doc = include_str!("../README.md")]
 
 pub mod enums;
-pub mod prelude;
 #[cfg(feature = "game")]
 mod game;
+pub mod prelude;
 #[cfg(feature = "game")]
 pub use game::*;
 

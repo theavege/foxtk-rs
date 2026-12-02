@@ -22,9 +22,8 @@ pub struct Graphics<'a> {
 }
 
 impl Graphics<'_> {
-    pub fn set_color(&mut self, red: u8, green: u8, blue: u8) {
-        self.dc
-            .set_foreground(Color::from_rgb(red as u32, green as u32, blue as u32));
+    pub fn set_color(&mut self, color: Color) {
+        self.dc.set_foreground(color);
     }
 
     /// `mode` is `"fill"` or `"line"`.

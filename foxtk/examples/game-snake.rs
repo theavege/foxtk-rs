@@ -9,7 +9,6 @@
 //! the time since the previous tick, as in LÖVE. Space starts again
 //! after a crash. Escape quits.
 
-
 const COLS: i32 = 32;
 const ROWS: i32 = 24;
 const STEP: f32 = 0.12;
@@ -288,7 +287,7 @@ mod model {
     }
 }
 
-use foxtk::{Game, Graphics};
+use foxtk::{Game, Graphics, prelude::Color};
 
 impl Game for model::World {
     fn update(&mut self, dt: f32) {
@@ -301,7 +300,7 @@ impl Game for model::World {
         if width < 1.0 || height < 1.0 {
             return;
         }
-        graphics.set_color(20, 24, 28);
+        graphics.set_color(Color::solarised_background());
         graphics.rectangle("fill", 0.0, 0.0, width, height);
         let size = (width / COLS as f32).min(height / ROWS as f32).max(1.0);
         let origin_x = (width - size * COLS as f32) / 2.0;
@@ -315,21 +314,21 @@ impl Game for model::World {
             )
         };
         let (ax, ay, side) = cell(self.apple().0, self.apple().1);
-        graphics.set_color(220, 72, 64);
+        graphics.set_color(Color::solarised_red());
         graphics.rectangle("fill", ax, ay, side, side);
         let last = self.body().len().saturating_sub(1);
         for (index, (x, y)) in self.body().iter().enumerate() {
             let (px, py, side) = cell(*x, *y);
             if index == 0 {
-                graphics.set_color(186, 240, 150);
+                graphics.set_color(Color::solarised_green());
             } else if index == last {
-                graphics.set_color(48, 140, 88);
+                graphics.set_color(Color::solarised_cyan());
             } else {
-                graphics.set_color(64, 176, 104);
+                graphics.set_color(Color::solarised_blue());
             }
             graphics.rectangle("fill", px, py, side, side);
         }
-        graphics.set_color(232, 224, 200);
+        graphics.set_color(Color::solarised_orange());
         graphics.print(
             &format!("SCORE {}", self.score()),
             origin_x + 4.0,
@@ -337,7 +336,7 @@ impl Game for model::World {
         );
         if !self.alive() {
             let banner = if self.won() { "WIN" } else { "DEAD" };
-            graphics.set_color(250, 220, 140);
+            graphics.set_color(Color::solarised_magenta());
             graphics.print(banner, origin_x + 4.0, origin_y + size * 2.0);
             graphics.print("SPACE", origin_x + 4.0, origin_y + size * 2.0 + 16.0);
         }

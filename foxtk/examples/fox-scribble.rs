@@ -5,10 +5,8 @@
 //! shown again. Clear does that for the whole canvas and is enabled only
 //! after something has been drawn. Exit closes the window.
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use foxtk::prelude::*;
+use std::{cell::Cell, rc::Rc};
 
 const LEFT_PRESS: i32 = 1;
 const LEFT_RELEASE: i32 = 2;
@@ -56,9 +54,9 @@ impl Model {
 }
 
 struct Scribble {
-    canvas: foxtk::Canvas,
+    _canvas: foxtk::Canvas,
     clear: foxtk::Button,
-    drawing: Rc<Cell<bool>>,
+    _drawing: Rc<Cell<bool>>,
 }
 
 impl Component for Scribble {
@@ -169,9 +167,9 @@ impl Component for Scribble {
                 false
             });
         Self {
-            canvas,
+            _canvas: canvas,
             clear,
-            drawing,
+            _drawing: drawing,
         }
     }
 }

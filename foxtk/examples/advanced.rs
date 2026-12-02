@@ -5,7 +5,7 @@ mod components;
 
 struct Example {
     switcher: foxtk::Switcher,
-    mounts: Vec<ComponentMount>,
+    _mounts: Vec<ComponentMount>,
 }
 
 impl Component for Example {
@@ -67,7 +67,10 @@ impl Component for Example {
         mounts.push(components::Crud::mount(&switcher));
         mounts.push(components::Circles::mount(&switcher));
         mounts.push(components::Cells::mount(&switcher));
-        Self { switcher, mounts }
+        Self {
+            switcher,
+            _mounts: mounts,
+        }
     }
 }
 
