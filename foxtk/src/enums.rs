@@ -214,32 +214,38 @@ pub enum RulerOrientation {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Color(u32);
 impl Color {
-    pub fn solarised_background() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(238, 232, 213) })
+    pub fn solarized_background() -> Self {
+        Self::from_rgb(238, 232, 213)
     }
-    pub fn solarised_background2() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(253, 246, 227) })
+    pub fn solarized_background2() -> Self {
+        Self::from_rgb(253, 246, 227)
     }
-    pub fn solarised_foreground() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(7, 54, 66) })
+    pub fn solarized_blue() -> Self {
+        Self::from_hex(0x268BD2)
     }
-    pub fn solarised_red() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(220, 50, 47) })
+    pub fn solarized_cyan() -> Self {
+        Self::from_hex(0x2AA198)
     }
-    pub fn solarised_magenta() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(211, 54, 130) })
+    pub fn solarized_foreground() -> Self {
+        Self::from_rgb(7, 54, 66)
     }
-    pub fn solarised_blue() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(38, 139, 210) })
+    pub fn solarized_green() -> Self {
+        Self::from_hex(0x859900)
     }
-    pub fn solarised_cyan() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(42, 161, 152) })
+    pub fn solarized_magenta() -> Self {
+        Self::from_hex(0xD33682)
     }
-    pub fn solarised_green() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(133, 153, 0) })
+    pub fn solarized_orange() -> Self {
+        Self::from_hex(0xcb4b16)
     }
-    pub fn solarised_orange() -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(203, 75, 22) })
+    pub fn solarized_red() -> Self {
+        Self::from_hex(0xDC322F)
+    }
+    pub fn solarized_yellow() -> Self {
+        Self::from_hex(0xB58900)
+    }
+    pub fn solarized_violet() -> Self {
+        Self::from_hex(0x6C71C4)
     }
     pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
         Self(unsafe { foxtk_sys::fx_rgb(r as u32, g as u32, b as u32) })

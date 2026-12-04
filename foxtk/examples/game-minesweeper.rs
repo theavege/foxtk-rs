@@ -358,7 +358,7 @@ impl Game for model::World {
         if width < 1.0 || height < 1.0 {
             return;
         }
-        graphics.set_color(Color::solarised_background());
+        graphics.set_color(Color::solarized_background());
         graphics.rectangle("fill", 0.0, 0.0, width, height);
         let (origin_x, origin_y, size) = self.frame(width, height);
         let gap = if size > 8.0 { 1.0 } else { 0.0 };
@@ -373,36 +373,30 @@ impl Game for model::World {
                 let side = (size - gap * 2.0).max(1.0);
                 let boom = exploded == Some((col, row));
                 if boom {
-                    graphics.set_color(Color::solarised_red());
+                    graphics.set_color(Color::solarized_red());
                 } else if cell.open {
-                    graphics.set_color(Color::solarised_background());
+                    graphics.set_color(Color::solarized_background());
                 } else {
-                    graphics.set_color(Color::solarised_foreground());
+                    graphics.set_color(Color::solarized_yellow());
                 }
                 graphics.rectangle("fill", x, y, side, side);
                 if cell.flag || (self.won() && cell.mine) {
-                    graphics.set_color(Color::solarised_blue());
-                    graphics.rectangle(
-                        "fill",
-                        x + side * 0.35,
-                        y + side * 0.2,
-                        side * 0.18,
-                        side * 0.55,
-                    );
+                    graphics.set_color(Color::solarized_red());
+                    graphics.circle(x + side / 2.0, y + side / 2.0, side * 0.22);
                 } else if cell.open && cell.adjacent > 0 {
                     graphics.set_color(number_color(cell.adjacent));
                     graphics.print(&cell.adjacent.to_string(), x + side * 0.28, y + side * 0.22);
                 } else if !self.alive() && cell.mine {
-                    graphics.set_color(Color::from_rgb(24, 24, 28));
+                    graphics.set_color(Color::solarized_background());
                     graphics.circle(x + side / 2.0, y + side / 2.0, side * 0.22);
                 }
             }
         }
-        graphics.set_color(Color::from_rgb(232, 224, 200));
+        graphics.set_color(Color::solarized_foreground());
         let left = self.mine_count() - self.flag_count();
         graphics.print(&format!("MINES {left}"), origin_x + 4.0, origin_y + 4.0);
         if !self.alive() || self.won() {
-            graphics.set_color(Color::from_rgb(250, 220, 140));
+            graphics.set_color(Color::solarized_violet());
             let banner = if self.won() { "WIN" } else { "DEAD" };
             graphics.print(banner, origin_x + 4.0, origin_y + size);
             graphics.print("SPACE", origin_x + 4.0, origin_y + size + 16.0);
@@ -431,14 +425,14 @@ impl Game for model::World {
 
 fn number_color(adjacent: u8) -> Color {
     match adjacent {
-        1 => Color::solarised_blue(),
-        2 => Color::solarised_green(),
-        3 => Color::from_rgb(220, 72, 64),
-        4 => Color::from_rgb(96, 96, 200),
-        5 => Color::from_rgb(176, 96, 48),
-        6 => Color::from_rgb(48, 160, 160),
-        7 => Color::from_rgb(80, 80, 88),
-        _ => Color::from_rgb(160, 160, 168),
+        1 => Color::solarized_blue(),
+        2 => Color::solarized_green(),
+        3 => Color::solarized_red(),
+        4 => Color::solarized_green(),
+        5 => Color::solarized_violet(),
+        6 => Color::solarized_cyan(),
+        7 => Color::solarized_orange(),
+        _ => Color::solarized_foreground(),
     }
 }
 

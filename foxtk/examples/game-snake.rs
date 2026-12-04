@@ -300,7 +300,7 @@ impl Game for model::World {
         if width < 1.0 || height < 1.0 {
             return;
         }
-        graphics.set_color(Color::solarised_background());
+        graphics.set_color(Color::solarized_background());
         graphics.rectangle("fill", 0.0, 0.0, width, height);
         let size = (width / COLS as f32).min(height / ROWS as f32).max(1.0);
         let origin_x = (width - size * COLS as f32) / 2.0;
@@ -314,21 +314,21 @@ impl Game for model::World {
             )
         };
         let (ax, ay, side) = cell(self.apple().0, self.apple().1);
-        graphics.set_color(Color::solarised_red());
+        graphics.set_color(Color::solarized_red());
         graphics.rectangle("fill", ax, ay, side, side);
         let last = self.body().len().saturating_sub(1);
         for (index, (x, y)) in self.body().iter().enumerate() {
             let (px, py, side) = cell(*x, *y);
             if index == 0 {
-                graphics.set_color(Color::solarised_green());
+                graphics.set_color(Color::solarized_green());
             } else if index == last {
-                graphics.set_color(Color::solarised_cyan());
+                graphics.set_color(Color::solarized_cyan());
             } else {
-                graphics.set_color(Color::solarised_blue());
+                graphics.set_color(Color::solarized_blue());
             }
             graphics.rectangle("fill", px, py, side, side);
         }
-        graphics.set_color(Color::solarised_orange());
+        graphics.set_color(Color::solarized_orange());
         graphics.print(
             &format!("SCORE {}", self.score()),
             origin_x + 4.0,
@@ -336,7 +336,7 @@ impl Game for model::World {
         );
         if !self.alive() {
             let banner = if self.won() { "WIN" } else { "DEAD" };
-            graphics.set_color(Color::solarised_magenta());
+            graphics.set_color(Color::solarized_magenta());
             graphics.print(banner, origin_x + 4.0, origin_y + size * 2.0);
             graphics.print("SPACE", origin_x + 4.0, origin_y + size * 2.0 + 16.0);
         }

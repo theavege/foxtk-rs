@@ -476,7 +476,7 @@ impl Game for model::World {
         if width < 1.0 || height < 1.0 {
             return;
         }
-        graphics.set_color(Color::solarised_background());
+        graphics.set_color(Color::solarized_background());
         graphics.rectangle("fill", 0.0, 0.0, width, height);
         let (origin_x, origin_y, scale) = frame(width, height);
         let place = |x: f32, y: f32, w: f32, h: f32| {
@@ -488,20 +488,20 @@ impl Game for model::World {
             )
         };
         let (field_x, field_y, field_w, field_h) = place(0.0, 0.0, model::WORLD_W, model::WORLD_H);
-        graphics.set_color(Color::solarised_background());
+        graphics.set_color(Color::solarized_background());
         graphics.rectangle("fill", field_x, field_y, field_w, field_h);
         for brick in self.bricks().iter().filter(|brick| brick.alive) {
             let color = match brick.row {
-                0 => Color::solarised_green(),
-                1 => Color::solarised_blue(),
-                2 => Color::solarised_cyan(),
-                _ => Color::solarised_magenta(),
+                0 => Color::solarized_green(),
+                1 => Color::solarized_blue(),
+                2 => Color::solarized_cyan(),
+                _ => Color::solarized_magenta(),
             };
             graphics.set_color(color);
             let (x, y, w, h) = place(brick.x, brick.y, brick.w, brick.h);
             graphics.rectangle("fill", x, y, w, h);
         }
-        graphics.set_color(Color::solarised_magenta());
+        graphics.set_color(Color::solarized_magenta());
         let (x, y, w, h) = place(
             self.paddle(),
             model::PADDLE_Y,
@@ -510,13 +510,13 @@ impl Game for model::World {
         );
         graphics.rectangle("fill", x, y, w, h);
         let (ball_x, ball_y, _, _) = self.ball();
-        graphics.set_color(Color::solarised_red());
+        graphics.set_color(Color::solarized_red());
         graphics.circle(
             origin_x + ball_x * scale,
             origin_y + ball_y * scale,
             (model::BALL_R * scale).max(2.0),
         );
-        graphics.set_color(Color::solarised_orange());
+        graphics.set_color(Color::solarized_orange());
         graphics.print(
             &format!("SCORE {}", self.score()),
             origin_x + 4.0,
@@ -535,7 +535,7 @@ impl Game for model::World {
             );
         }
         if self.over() || self.won() {
-            graphics.set_color(Color::solarised_cyan());
+            graphics.set_color(Color::solarized_cyan());
             let banner = if self.won() { "WIN" } else { "DEAD" };
             graphics.print(banner, origin_x + 4.0, origin_y + 28.0);
             graphics.print("SPACE", origin_x + 4.0, origin_y + 44.0);
