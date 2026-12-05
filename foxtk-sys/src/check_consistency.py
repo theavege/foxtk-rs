@@ -175,7 +175,7 @@ def check_duplicates(impl_text):
 # 5. Every opaque type resolves to a real, visible FOX class
 # ---------------------------------------------------------------------------
 # Types with no real FOX counterpart -- this wrapper's own synthetic handles.
-KNOWN_SYNTHETIC_TYPES = {"FXTimeout"}
+KNOWN_SYNTHETIC_TYPES = {"FXTimeout", "FXChore", "FXWakeup"}
 
 # Declared via a header macro but deliberately never implemented, with a
 # NOTE comment in the .cpp explaining why (checked against real FOX API,

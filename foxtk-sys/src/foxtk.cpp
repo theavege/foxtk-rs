@@ -7,6 +7,14 @@
 #include "foxtk.h"
 #include <type_traits>
 #include <utility>
+#include <new>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 // ============================================================================
 // ERROR HANDLING MACROS
@@ -382,8 +390,47 @@ FXDEFMAP(CTarget)
 CTargetMap[] = {
   FXMAPFUNC(SEL_COMMAND, CTarget::SEL_COMMAND, CTarget::callBack),
   FXMAPFUNC(SEL_CHANGED, CTarget::SEL_CHANGED, CTarget::callBack),
+  // Id 0 is the widget's default message. A table uses these to open and
+  // commit its cell editor. Buttons do not forward either message.
+  FXMAPFUNC(SEL_DOUBLECLICKED, 0, CTarget::callBack),
+  FXMAPFUNC(SEL_REPLACED, 0, CTarget::callBack),
 };
 FXIMPLEMENT(CTarget, FXObject, CTargetMap, ARRAYNUMBER(CTargetMap))
+
+class CCloseTarget : public CWrapperTarget
+{
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+  FXDECLARE(CCloseTarget)
+#pragma GCC diagnostic pop
+protected:
+  CCloseTarget() {}
+
+private:
+  CbWidget callback = nullptr;
+  void* context = nullptr;
+
+public:
+  CCloseTarget(CbWidget cb, void* ctx, CbDrop drop)
+    : CWrapperTarget(ctx, drop)
+    , callback(cb)
+    , context(ctx)
+  {
+  }
+  long onClose(FXObject* wgt, FXSelector, void*)
+  {
+    if (callback)
+      return callback(as_raw<FXWindow>(wgt), context);
+    // Returning false lets FXTopWindow::close() proceed.
+    return 0;
+  }
+};
+
+FXDEFMAP(CCloseTarget)
+CCloseTargetMap[] = {
+  FXMAPFUNC(SEL_CLOSE, 0, CCloseTarget::onClose),
+};
+FXIMPLEMENT(CCloseTarget, FXObject, CCloseTargetMap, ARRAYNUMBER(CCloseTargetMap))
 
 class CTimeout : public FXObject
 {
@@ -398,7 +445,7 @@ private:
   CbTimer callback = nullptr;
   CbDrop drop = nullptr;
   void* context = nullptr;
-  unsigned nanosec = 0;
+  unsigned millisec = 0;
   bool running = false;
   bool cancelled = false;
 
@@ -408,11 +455,11 @@ public:
     SEL_TIMEOUT,
     SEL_CHORE
   };
-  CTimeout(CbTimer cb, unsigned ns, void* ctx, CbDrop drop_fn)
+  CTimeout(CbTimer cb, unsigned ms, void* ctx, CbDrop drop_fn)
     : callback(cb)
     , drop(drop_fn)
     , context(ctx)
-    , nanosec(ns)
+    , millisec(ms)
   {
   }
   ~CTimeout() override
@@ -432,7 +479,7 @@ public:
     if (cancelled) {
       delete this;
     } else if (this->callback) {
-      as_raw<FXApp>(app)->addTimeout(this, CTimeout::SEL_TIMEOUT, nanosec, ctx);
+      as_raw<FXApp>(app)->addTimeout(this, CTimeout::SEL_TIMEOUT, millisec, ctx);
     }
     return result;
   }
@@ -473,6 +520,8 @@ private:
   CbTimer callback = nullptr;
   CbDrop drop = nullptr;
   void* context = nullptr;
+  bool running = false;
+  bool cancelled = false;
 
 public:
   enum
@@ -492,11 +541,32 @@ public:
   }
   long onChore(FXObject* app, FXSelector, void*)
   {
+    long result = 0;
+    running = true;
     if (callback)
-      return callback(as_raw<FXApp>(app), context);
-    return 0;
+      result = callback(as_raw<FXApp>(app), context);
+    running = false;
+    // FOX has already unlinked this chore and does not touch the target
+    // after tryHandle returns, so deleting here is safe. Deleting inside
+    // the callback is not: that frees the object whose method is running.
+    if (cancelled)
+      delete this;
+    return result;
   }
-  void schedule(FXApp* app) { app->addChore(this, CChore::SEL_CHORE, context); }
+  void schedule(FXApp* app)
+  {
+    if (!cancelled)
+      app->addChore(this, CChore::SEL_CHORE, context);
+  }
+  void cancel(FXApp* app)
+  {
+    cancelled = true;
+    // Drop a chore that the callback re-queued, but do not delete the
+    // target until onChore returns.
+    app->removeChore(this, CChore::SEL_CHORE);
+    if (!running)
+      delete this;
+  }
 };
 
 FXDEFMAP(CChore)
@@ -504,6 +574,138 @@ CChoreMap[] = {
   FXMAPFUNC(SEL_CHORE, CChore::SEL_CHORE, CChore::onChore),
 };
 FXIMPLEMENT(CChore, FXObject, CChoreMap, ARRAYNUMBER(CChoreMap))
+
+class CWakeup : public FXObject
+{
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+  FXDECLARE(CWakeup)
+#pragma GCC diagnostic pop
+protected:
+  CWakeup() {}
+
+private:
+  FXApp* app = nullptr;
+  CbTimer callback = nullptr;
+  CbDrop drop = nullptr;
+  void* context = nullptr;
+  bool running = false;
+  bool cancelled = false;
+  bool registered = false;
+#ifdef _WIN32
+  HANDLE event = nullptr;
+#else
+  int read_fd = -1;
+  int write_fd = -1;
+#endif
+
+public:
+  enum
+  {
+    ID_WAKEUP
+  };
+  CWakeup(FXApp* owner, CbTimer cb, void* ctx, CbDrop drop_fn)
+    : app(owner)
+    , callback(cb)
+    , drop(drop_fn)
+    , context(ctx)
+  {
+  }
+  ~CWakeup() override
+  {
+#ifdef _WIN32
+    if (event)
+      CloseHandle(event);
+#else
+    if (read_fd >= 0)
+      ::close(read_fd);
+    if (write_fd >= 0)
+      ::close(write_fd);
+#endif
+    if (drop)
+      drop(context);
+  }
+  bool open()
+  {
+#ifdef _WIN32
+    event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!event)
+      return false;
+    registered = app->addInput(event, INPUT_READ, this, ID_WAKEUP);
+#else
+    int descriptors[2];
+    if (::pipe(descriptors) != 0)
+      return false;
+    read_fd = descriptors[0];
+    write_fd = descriptors[1];
+    const int flags = fcntl(read_fd, F_GETFL, 0);
+    if (flags < 0 || fcntl(read_fd, F_SETFL, flags | O_NONBLOCK) < 0)
+      return false;
+    registered = app->addInput(read_fd, INPUT_READ, this, ID_WAKEUP);
+#endif
+    return registered;
+  }
+  bool signal()
+  {
+#ifdef _WIN32
+    return event && SetEvent(event) != 0;
+#else
+    const char byte = 1;
+    for (;;) {
+      const auto written = ::write(write_fd, &byte, sizeof(byte));
+      if (written == sizeof(byte))
+        return true;
+      if (written < 0 && errno == EINTR)
+        continue;
+      if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        return true;
+      return false;
+    }
+#endif
+  }
+  long onInput(FXObject* target, FXSelector, void*)
+  {
+#ifndef _WIN32
+    char bytes[128];
+    for (;;) {
+      const auto count = ::read(read_fd, bytes, sizeof(bytes));
+      if (count > 0)
+        continue;
+      if (count < 0 && errno == EINTR)
+        continue;
+      break;
+    }
+#endif
+    long result = 0;
+    running = true;
+    if (callback)
+      result = callback(as_raw<FXApp>(target), context);
+    running = false;
+    if (cancelled)
+      delete this;
+    return result;
+  }
+  void cancel(FXApp* owner)
+  {
+    cancelled = true;
+    if (registered) {
+#ifdef _WIN32
+      owner->removeInput(event, INPUT_READ);
+#else
+      owner->removeInput(read_fd, INPUT_READ);
+#endif
+      registered = false;
+    }
+    if (!running)
+      delete this;
+  }
+};
+
+FXDEFMAP(CWakeup)
+CWakeupMap[] = {
+  FXMAPFUNC(SEL_IO_READ, CWakeup::ID_WAKEUP, CWakeup::onInput),
+};
+FXIMPLEMENT(CWakeup, FXObject, CWakeupMap, ARRAYNUMBER(CWakeupMap))
 
 class CMouseTarget : public CWrapperTarget
 {
@@ -522,14 +724,6 @@ private:
   void* context = nullptr;
 
 public:
-  enum
-  {
-    SEL_LBP = SEL_LEFTBUTTONPRESS,
-    SEL_LBR = SEL_LEFTBUTTONRELEASE,
-    SEL_MOT = SEL_MOTION,
-    SEL_RBP = SEL_RIGHTBUTTONPRESS,
-    SEL_RBR = SEL_RIGHTBUTTONRELEASE
-  };
   CMouseTarget(CbMouse cb, void* ctx, CbDrop drop)
     : CWrapperTarget(ctx, drop)
     , callback(cb)
@@ -542,23 +736,51 @@ public:
     if (this->callback) {
       int x = 0;
       int y = 0;
+      int last_x = 0;
+      int last_y = 0;
+      int width = 0;
+      int height = 0;
       auto ev = as_raw<FXEvent>(ptr);
+      int type = FXSELTYPE(sel);
       if (ev) {
         x = ev->win_x;
         y = ev->win_y;
+        last_x = ev->last_x;
+        last_y = ev->last_y;
+        if (type == SEL_PAINT) {
+          x = ev->rect.x;
+          y = ev->rect.y;
+          width = ev->rect.w;
+          height = ev->rect.h;
+        }
       }
       int code = 0;
-      if (sel == SEL_LEFTBUTTONPRESS)
+      if (type == SEL_LEFTBUTTONPRESS)
         code = 1;
-      else if (sel == SEL_LEFTBUTTONRELEASE)
+      else if (type == SEL_LEFTBUTTONRELEASE)
         code = 2;
-      else if (sel == SEL_MOTION)
+      else if (type == SEL_MOTION)
         code = 3;
-      else if (sel == SEL_RIGHTBUTTONPRESS)
+      else if (type == SEL_RIGHTBUTTONPRESS)
         code = 4;
-      else if (sel == SEL_RIGHTBUTTONRELEASE)
+      else if (type == SEL_RIGHTBUTTONRELEASE)
         code = 5;
-      result = this->callback(as_raw<FXCanvas>(wgt), code, x, y, this->context);
+      else if (type == SEL_PAINT)
+        code = 6;
+      else if (type == SEL_KEYPRESS)
+        code = 7;
+      else if (type == SEL_KEYRELEASE)
+        code = 8;
+      if (code == 7 || code == 8) {
+        x = ev ? ev->code : 0;
+        y = 0;
+        last_x = 0;
+        last_y = 0;
+        width = 0;
+        height = 0;
+      }
+      result = this->callback(
+        as_raw<FXCanvas>(wgt), code, x, y, last_x, last_y, width, height, this->context);
     }
     return result;
   }
@@ -566,17 +788,15 @@ public:
 
 FXDEFMAP(CMouseTarget)
 CMouseTargetMap[] = {
-  FXMAPFUNC(SEL_LEFTBUTTONPRESS, CMouseTarget::SEL_LBP, CMouseTarget::callBack),
-  FXMAPFUNC(SEL_LEFTBUTTONRELEASE,
-            CMouseTarget::SEL_LBR,
-            CMouseTarget::callBack),
-  FXMAPFUNC(SEL_MOTION, CMouseTarget::SEL_MOT, CMouseTarget::callBack),
-  FXMAPFUNC(SEL_RIGHTBUTTONPRESS,
-            CMouseTarget::SEL_RBP,
-            CMouseTarget::callBack),
-  FXMAPFUNC(SEL_RIGHTBUTTONRELEASE,
-            CMouseTarget::SEL_RBR,
-            CMouseTarget::callBack),
+  // The canvas message id stays 0, which is FXCanvas's default selector.
+  FXMAPFUNC(SEL_PAINT, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_LEFTBUTTONPRESS, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_LEFTBUTTONRELEASE, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_MOTION, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_RIGHTBUTTONPRESS, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_RIGHTBUTTONRELEASE, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_KEYPRESS, 0, CMouseTarget::callBack),
+  FXMAPFUNC(SEL_KEYRELEASE, 0, CMouseTarget::callBack),
 };
 FXIMPLEMENT(CMouseTarget,
             FXObject,
@@ -727,6 +947,14 @@ extern "C"
   {
     return FXALPHAVAL(rgba);
   }
+  unsigned fx_make_hilite_color(unsigned color)
+  {
+    return makeHiliteColor(color);
+  }
+  unsigned fx_make_shadow_color(unsigned color)
+  {
+    return makeShadowColor(color);
+  }
 
   // ============================================================================
   // BASE WIDGETS
@@ -783,6 +1011,11 @@ extern "C"
     ASSERT_NOT_NULL(self, nullptr);
     return self->getRoot();
   }
+  FXWindow* FXWindow_get_shell(const FXWindow* self)
+  {
+    ASSERT_NOT_NULL(self, nullptr);
+    return self->getShell();
+  }
   long FXWindow_has_focus(const FXWindow* self)
   {
     return self->hasFocus();
@@ -812,6 +1045,148 @@ extern "C"
   {
     self->setY(y);
   }
+  int FXWindow_get_x(const FXWindow* self)
+  {
+    return self ? self->getX() : 0;
+  }
+  int FXWindow_get_y(const FXWindow* self)
+  {
+    return self ? self->getY() : 0;
+  }
+  void FXWindow_position(FXWindow* self, int x, int y, int width, int height)
+  {
+    if (self) {
+      self->position(x, y, width, height);
+    }
+  }
+  void FXWindow_place_shell(FXWindow* self, int x, int y, int width, int height)
+  {
+    if (!self) {
+      return;
+    }
+    auto* shell = self->getShell();
+    if (!shell) {
+      return;
+    }
+    if (width <= 0) {
+      width = shell->getWidth();
+    }
+    if (height <= 0) {
+      height = shell->getHeight();
+    }
+    shell->position(x, y, width, height);
+  }
+  void FXWindow_shell_geometry(const FXWindow* self, int* x, int* y, int* width, int* height)
+  {
+    int sx = 0;
+    int sy = 0;
+    int sw = 0;
+    int sh = 0;
+    if (self) {
+      if (auto* shell = self->getShell()) {
+        sx = shell->getX();
+        sy = shell->getY();
+        sw = shell->getWidth();
+        sh = shell->getHeight();
+      }
+    }
+    if (x) {
+      *x = sx;
+    }
+    if (y) {
+      *y = sy;
+    }
+    if (width) {
+      *width = sw;
+    }
+    if (height) {
+      *height = sh;
+    }
+  }
+  void FXWindow_on_close(FXWindow* self, CbWidget cb, void* ctx, CbDrop drop)
+  {
+    if (!self) {
+      if (drop) {
+        drop(ctx);
+      }
+      return;
+    }
+    if (auto old = dynamic_cast<CWrapperTarget*>(self->getTarget())) {
+      delete old;
+    }
+    self->setTarget(new CCloseTarget(cb, ctx, drop));
+  }
+  void FXWindow_set_shell_title(FXWindow* self, const char* title)
+  {
+    if (!self || !title) {
+      return;
+    }
+    if (auto* shell = dynamic_cast<FXTopWindow*>(self->getShell())) {
+      shell->setTitle(title);
+    }
+  }
+  void FXWindow_grab(FXWindow* self)
+  {
+    if (self) {
+      self->grab();
+    }
+  }
+  void FXWindow_ungrab(FXWindow* self)
+  {
+    if (self) {
+      self->ungrab();
+    }
+  }
+  void FXWindow_close_shell(FXWindow* self)
+  {
+    if (!self) {
+      return;
+    }
+    if (auto* shell = dynamic_cast<FXTopWindow*>(self->getShell())) {
+      shell->close(FALSE);
+    }
+  }
+  void FXWindow_set_frame_style(FXWindow* self, unsigned style)
+  {
+    if (!self) {
+      return;
+    }
+    if (auto* packer = dynamic_cast<FXPacker*>(self)) {
+      packer->setFrameStyle(style);
+      return;
+    }
+    if (auto* frame = dynamic_cast<FXFrame*>(self)) {
+      frame->setFrameStyle(style);
+    }
+  }
+  void FXWindow_refresh(FXWindow* self)
+  {
+    if (self) {
+      self->update();
+    }
+  }
+  void FXWindow_set_focus(FXWindow* self)
+  {
+    if (self) {
+      self->setFocus();
+    }
+  }
+  void FXWindow_translate_to_root(const FXWindow* self, int x, int y, int* ox, int* oy)
+  {
+    int tx = x;
+    int ty = y;
+    if (self) {
+      if (FXWindow* root = self->getRoot()) {
+        self->translateCoordinatesTo(tx, ty, root, x, y);
+      }
+    }
+    if (ox) {
+      *ox = tx;
+    }
+    if (oy) {
+      *oy = ty;
+    }
+  }
   void FXWindow_set_height(FXWindow* self, int height)
   {
     self->setHeight(height);
@@ -823,6 +1198,16 @@ extern "C"
   void FXWindow_disable(FXWindow* self)
   {
     self->disable();
+  }
+  void FXWindow_set_back_color(FXWindow* self, unsigned color)
+  {
+    if (self) {
+      self->setBackColor(color);
+    }
+  }
+  unsigned FXWindow_get_back_color(const FXWindow* self)
+  {
+    return self ? self->getBackColor() : 0;
   }
   void FXWindow_enable(FXWindow* self)
   {
@@ -860,11 +1245,73 @@ extern "C"
     self->create();
     return self->run();
   }
-  FXTimeout* FXApp_add_timeout(FXApp* self, CbTimer cb, unsigned ns, void* ctx,
+  int FXApp_read_int(FXApp* self, const char* section, const char* key, int fallback)
+  {
+    if (!self || !section || !key) {
+      return fallback;
+    }
+    return self->reg().readIntEntry(section, key, fallback);
+  }
+  void FXApp_write_int(FXApp* self, const char* section, const char* key, int value)
+  {
+    if (self && section && key) {
+      self->reg().writeIntEntry(section, key, value);
+    }
+  }
+  double FXApp_read_real(FXApp* self, const char* section, const char* key, double fallback)
+  {
+    if (!self || !section || !key) {
+      return fallback;
+    }
+    return self->reg().readRealEntry(section, key, fallback);
+  }
+  void FXApp_write_real(FXApp* self, const char* section, const char* key, double value)
+  {
+    if (self && section && key) {
+      self->reg().writeRealEntry(section, key, value);
+    }
+  }
+  unsigned FXApp_read_color(FXApp* self,
+                            const char* section,
+                            const char* key,
+                            unsigned fallback)
+  {
+    if (!self || !section || !key) {
+      return fallback;
+    }
+    return self->reg().readColorEntry(section, key, fallback);
+  }
+  void FXApp_write_color(FXApp* self, const char* section, const char* key, unsigned color)
+  {
+    if (self && section && key) {
+      self->reg().writeColorEntry(section, key, color);
+    }
+  }
+  const char* FXApp_read_string(FXApp* self,
+                                const char* section,
+                                const char* key,
+                                const char* fallback)
+  {
+    if (!self || !section || !key) {
+      return string_result(fallback ? fallback : "");
+    }
+    const char* value = self->reg().readStringEntry(section, key, fallback);
+    return string_result(value ? value : "");
+  }
+  void FXApp_write_string(FXApp* self,
+                          const char* section,
+                          const char* key,
+                          const char* value)
+  {
+    if (self && section && key && value) {
+      self->reg().writeStringEntry(section, key, value);
+    }
+  }
+  FXTimeout* FXApp_add_timeout(FXApp* self, CbTimer cb, unsigned ms, void* ctx,
                                CbDrop drop)
   {
-    auto timeout = new CTimeout(cb, ns, ctx, drop);
-    self->addTimeout(timeout, CTimeout::SEL_TIMEOUT, ns, ctx);
+    auto timeout = new CTimeout(cb, ms, ctx, drop);
+    self->addTimeout(timeout, CTimeout::SEL_TIMEOUT, ms, ctx);
     // FXTimeout is a synthetic opaque handle with no real FOX counterpart
     // to alias (unlike the other typedefs in this file), so it isn't
     // related to CTimeout by inheritance — as_raw's static_cast doesn't
@@ -890,8 +1337,32 @@ extern "C"
   void FXApp_remove_chore(FXApp* self, FXChore* handle)
   {
     auto chore = reinterpret_cast<CChore*>(handle);
-    self->removeChore(chore, CChore::SEL_CHORE);
-    delete chore;
+    chore->cancel(self);
+  }
+  FXWakeup* FXApp_add_wakeup(FXApp* self, CbTimer cb, void* ctx, CbDrop drop)
+  {
+    auto wakeup = new (std::nothrow) CWakeup(self, cb, ctx, drop);
+    if (!wakeup) {
+      if (drop)
+        drop(ctx);
+      return nullptr;
+    }
+    if (!wakeup->open()) {
+      delete wakeup;
+      return nullptr;
+    }
+    return reinterpret_cast<FXWakeup*>(wakeup);
+  }
+  int FXWakeup_signal(FXWakeup* handle)
+  {
+    auto wakeup = reinterpret_cast<CWakeup*>(handle);
+    return wakeup && wakeup->signal();
+  }
+  void FXApp_remove_wakeup(FXApp* self, FXWakeup* handle)
+  {
+    auto wakeup = reinterpret_cast<CWakeup*>(handle);
+    if (wakeup)
+      wakeup->cancel(self);
   }
 
   //~ FXCursor.h
@@ -1013,6 +1484,12 @@ extern "C"
   {
     ASSERT_NOT_NULL(parent, nullptr);
     return make_widget<FXLabel, FXComposite>(parent, title);
+  }
+  void FXLabel_set_icon(FXLabel* self, FXIcon* icon)
+  {
+    if (self) {
+      self->setIcon(icon);
+    }
   }
   void FXLabel_set_justify(FXLabel* self, unsigned justify)
   {
@@ -1321,6 +1798,16 @@ extern "C"
   {
     return make_widget<FXColorWell, FXComposite>(prt);
   }
+  void FXColorWell_set_rgba(FXColorWell* self, unsigned color)
+  {
+    if (self) {
+      self->setRGBA(color, FALSE);
+    }
+  }
+  unsigned FXColorWell_get_rgba(const FXColorWell* self)
+  {
+    return self ? self->getRGBA() : 0;
+  }
   const char* FXColorWell_get_help_text(const FXColorWell* self)
   {
     return ext_get_help_text(self);
@@ -1503,11 +1990,29 @@ extern "C"
   {
     return make_widget<FXDCPrint, FXApp>(app);
   }
+  void FXDCPrint_free(FXDCPrint* self)
+  {
+    delete self;
+  }
 
   //~ FXColorDialog.h
   FXColorDialog* FXColorDialog_new(FXWindow* owner, const char* title)
   {
     return make_widget<FXColorDialog, FXWindow>(owner, title);
+  }
+  unsigned FXColorDialog_execute(FXColorDialog* self)
+  {
+    return self ? self->execute() : 0;
+  }
+  void FXColorDialog_set_rgba(FXColorDialog* self, unsigned color)
+  {
+    if (self) {
+      self->setRGBA(color);
+    }
+  }
+  unsigned FXColorDialog_get_rgba(const FXColorDialog* self)
+  {
+    return self ? self->getRGBA() : 0;
   }
 
   //~ FXTopWindow.h
@@ -1524,6 +2029,18 @@ extern "C"
   void FXTopWindow_set_vspacing(FXTopWindow* self, int vspacing)
   {
     self->setVSpacing(vspacing);
+  }
+  void FXTopWindow_set_icon(FXTopWindow* self, FXIcon* icon)
+  {
+    if (self) {
+      self->setIcon(icon);
+    }
+  }
+  void FXTopWindow_set_mini_icon(FXTopWindow* self, FXIcon* icon)
+  {
+    if (self) {
+      self->setMiniIcon(icon);
+    }
   }
 
   //~ FXDialogBox.h
@@ -1542,6 +2059,20 @@ extern "C"
   unsigned char FXDialogBox_shown(const FXDialogBox* self)
   {
     return self->shown();
+  }
+  unsigned FXDialogBox_execute(FXDialogBox* self)
+  {
+    return self ? self->execute() : 0;
+  }
+  unsigned FXDialogBox_execute_placed(FXDialogBox* self)
+  {
+    return self ? self->execute(PLACEMENT_DEFAULT) : 0;
+  }
+  void FXDialogBox_accept(FXDialogBox* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXDialogBox::ID_ACCEPT), nullptr);
+    }
   }
 
   //~ FXReplaceDialog.h
@@ -1729,6 +2260,22 @@ extern "C"
   {
     ext_set_font(self, family, size);
   }
+  const char* FXButton_get_help_text(const FXButton* self)
+  {
+    return ext_get_help_text(self);
+  }
+  const char* FXButton_get_tip_text(const FXButton* self)
+  {
+    return ext_get_tip_text(self);
+  }
+  void FXButton_set_help_text(FXButton* self, const char* text)
+  {
+    ext_set_help_text(self, text);
+  }
+  void FXButton_set_tip_text(FXButton* self, const char* text)
+  {
+    ext_set_tip_text(self, text);
+  }
 
   //~ FXCheckButton.h
   FXCheckButton* FXCheckButton_new(FXComposite* prt, const char* title)
@@ -1818,6 +2365,99 @@ extern "C"
   void FXText_set_font(FXText* self, const char* family, int size)
   {
     ext_set_font(self, family, size);
+  }
+  int FXText_length(const FXText* self)
+  {
+    return self ? self->getLength() : 0;
+  }
+  int FXText_cursor_pos(const FXText* self)
+  {
+    return self ? self->getCursorPos() : 0;
+  }
+  int FXText_cursor_row(const FXText* self)
+  {
+    return self ? self->getCursorRow() : 0;
+  }
+  int FXText_cursor_column(const FXText* self)
+  {
+    return self ? self->getCursorColumn() : 0;
+  }
+  unsigned char FXText_is_modified(const FXText* self)
+  {
+    return self && self->isModified();
+  }
+  void FXText_set_modified(FXText* self, unsigned char modified)
+  {
+    if (self) {
+      self->setModified(modified != 0);
+    }
+  }
+  void FXText_set_tab_columns(FXText* self, int columns)
+  {
+    if (self) {
+      self->setTabColumns(columns);
+    }
+  }
+  unsigned FXText_get_style(const FXText* self)
+  {
+    return self ? self->getTextStyle() : 0;
+  }
+  void FXText_set_style(FXText* self, unsigned style)
+  {
+    if (self) {
+      self->setTextStyle(style);
+    }
+  }
+  int FXText_find_text(FXText* self,
+                       const char* string,
+                       int start,
+                       unsigned flags,
+                       int* beg,
+                       int* end)
+  {
+    if (!self || !string) {
+      return 0;
+    }
+    FXint found_beg = 0;
+    FXint found_end = 0;
+    if (!self->findText(string, &found_beg, &found_end, start, flags)) {
+      return 0;
+    }
+    if (beg) {
+      *beg = found_beg;
+    }
+    if (end) {
+      *end = found_end;
+    }
+    return 1;
+  }
+  void FXText_set_selection(FXText* self, int pos, int len)
+  {
+    if (self) {
+      self->setSelection(pos, len);
+    }
+  }
+  static void text_command(FXText* self, int id)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, id), nullptr);
+    }
+  }
+  void FXText_cut(FXText* self)
+  {
+    text_command(self, FXText::ID_CUT_SEL);
+  }
+  void FXText_copy(FXText* self)
+  {
+    text_command(self, FXText::ID_COPY_SEL);
+  }
+  void FXText_paste(FXText* self)
+  {
+    text_command(self, FXText::ID_PASTE_SEL);
+  }
+  void FXText_delete_selection(FXText* self)
+  {
+    text_command(self, FXText::ID_DELETE_SEL);
   }
 
   //~ FXTextField.h
@@ -2279,6 +2919,18 @@ extern "C"
   {
     return make_widget<FXDCWindow, FXDrawable>(drawable);
   }
+  void FXDCWindow_free(FXDCWindow* self)
+  {
+    delete self;
+  }
+  void FXDCWindow_draw_arc(FXDCWindow* self, int x, int y, int w, int h, int ang1, int ang2)
+  {
+    self->drawArc(x, y, w, h, ang1, ang2);
+  }
+  void FXDCWindow_fill_arc(FXDCWindow* self, int x, int y, int w, int h, int ang1, int ang2)
+  {
+    self->fillArc(x, y, w, h, ang1, ang2);
+  }
   void FXDCWindow_set_foreground(FXDCWindow* self, unsigned color)
   {
     self->setForeground(color);
@@ -2624,6 +3276,30 @@ extern "C"
   {
     return string_result(self->getItemText(r, c));
   }
+  int FXTable_get_current_row(const FXTable* self)
+  {
+    return self->getCurrentRow();
+  }
+  int FXTable_get_current_column(const FXTable* self)
+  {
+    return self->getCurrentColumn();
+  }
+  void FXTable_set_row_text(FXTable* self, int index, const char* text)
+  {
+    self->setRowText(index, text ? text : "");
+  }
+  void FXTable_set_column_text(FXTable* self, int index, const char* text)
+  {
+    self->setColumnText(index, text ? text : "");
+  }
+  void FXTable_set_column_width(FXTable* self, int col, int width)
+  {
+    self->setColumnWidth(col, width);
+  }
+  void FXTable_set_row_header_width(FXTable* self, int width)
+  {
+    self->setRowHeaderWidth(width);
+  }
   // NOTE: EXT_JUSTIFY(FXTable) is declared in the header, but FXTable has
   // no table-wide justify in the real FOX API — justification is a
   // per-cell property on FXTableItem, not the table itself. Left
@@ -2782,6 +3458,12 @@ extern "C"
   {
     return make_widget<FXMenuPane, FXWindow>(prt);
   }
+  void FXMenuPane_popup(FXMenuPane* self, FXWindow* owner, int x, int y)
+  {
+    if (self) {
+      self->popup(owner, x, y);
+    }
+  }
 
   //~ FXPopup.h
   FXPopup* FXPopup_new(FXWindow* owner)
@@ -2873,6 +3555,12 @@ extern "C"
   FXMenuCommand* FXMenuCommand_new(FXComposite* prt, const char* text)
   {
     return make_widget<FXMenuCommand, FXComposite>(prt, text);
+  }
+  void FXMenuCommand_set_icon(FXMenuCommand* self, FXIcon* icon)
+  {
+    if (self) {
+      self->setIcon(icon);
+    }
   }
   void FXMenuCommand_set_accel_text(FXMenuCommand* self, const char* text)
   {
@@ -3021,6 +3709,28 @@ extern "C"
   FXIcon* FXIcon_new(FXApp* app)
   {
     return make_widget<FXIcon, FXApp>(app);
+  }
+  FXIcon* FXGIFIcon_new(FXApp* app, const unsigned char* pixels, unsigned size)
+  {
+    auto icon = new FXGIFIcon(app);
+    if (pixels && size) {
+      FXMemoryStream stream;
+      stream.open(FXStreamLoad, size, const_cast<FXuchar*>(pixels));
+      icon->loadPixels(stream);
+      stream.close();
+    }
+    return icon;
+  }
+  FXIcon* FXBMPIcon_new(FXApp* app, const unsigned char* pixels, unsigned size)
+  {
+    auto icon = new FXBMPIcon(app);
+    if (pixels && size) {
+      FXMemoryStream stream;
+      stream.open(FXStreamLoad, size, const_cast<FXuchar*>(pixels));
+      icon->loadPixels(stream);
+      stream.close();
+    }
+    return icon;
   }
 
   //~ FXImageFrame.h

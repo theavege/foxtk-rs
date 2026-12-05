@@ -54,6 +54,10 @@ pub enum MessageBox {
     #[default]
     Ok = 0x10000000,
     OkCancel = 0x20000000,
+    YesNo = 0x30000000,
+    YesNoCancel = 0x40000000,
+    QuitCancel = 0x50000000,
+    QuitSaveCancel = 0x60000000,
 }
 
 #[repr(C)]
@@ -207,19 +211,75 @@ pub enum RulerOrientation {
     Vertical = 1,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Color(u32);
 impl Color {
-    pub fn from_rgb(r: u32, g: u32, b: u32) -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(r, g, b) })
+    pub fn solarized_background() -> Self {
+        Self::from_rgb(238, 232, 213)
     }
-    pub fn from_rgba(r: u32, g: u32, b: u32, a: u32) -> Self {
-        Self(unsafe { foxtk_sys::fx_rgba(r, g, b, a) })
+    pub fn solarized_background2() -> Self {
+        Self::from_rgb(253, 246, 227)
+    }
+    pub fn solarized_blue() -> Self {
+        Self::from_hex(0x268BD2)
+    }
+    pub fn solarized_cyan() -> Self {
+        Self::from_hex(0x2AA198)
+    }
+    pub fn solarized_foreground() -> Self {
+        Self::from_rgb(7, 54, 66)
+    }
+    pub fn solarized_green() -> Self {
+        Self::from_hex(0x859900)
+    }
+    pub fn solarized_magenta() -> Self {
+        Self::from_hex(0xD33682)
+    }
+    pub fn solarized_orange() -> Self {
+        Self::from_hex(0xcb4b16)
+    }
+    pub fn solarized_red() -> Self {
+        Self::from_hex(0xDC322F)
+    }
+    pub fn solarized_yellow() -> Self {
+        Self::from_hex(0xB58900)
+    }
+    pub fn solarized_violet() -> Self {
+        Self::from_hex(0x6C71C4)
+    }
+    pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(r as u32, g as u32, b as u32) })
+    }
+    pub fn from_rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self(unsafe { foxtk_sys::fx_rgba(r as u32, g as u32, b as u32, a as u32) })
     }
     pub fn from_hex(hex: u32) -> Self {
-        Self::from_rgb((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff)
+        Self::from_rgb(
+            (hex >> 16) as u8 & 0xff,
+            (hex >> 8) as u8 & 0xff,
+            hex as u8 & 0xff,
+        )
+    }
+    /// A color already in FOX byte order, such as a value read from the registry.
+    pub fn from_bits(bits: u32) -> Self {
+        Self(bits)
     }
     pub fn bits(&self) -> u32 {
         self.0
+    }
+    pub fn red(self) -> u32 {
+        unsafe { foxtk_sys::fx_red_val(self.0) }
+    }
+    pub fn green(self) -> u32 {
+        unsafe { foxtk_sys::fx_green_val(self.0) }
+    }
+    pub fn blue(self) -> u32 {
+        unsafe { foxtk_sys::fx_blue_val(self.0) }
+    }
+    pub fn hilite(self) -> Self {
+        Self(unsafe { foxtk_sys::fx_make_hilite_color(self.0) })
+    }
+    pub fn shadow(self) -> Self {
+        Self(unsafe { foxtk_sys::fx_make_shadow_color(self.0) })
     }
 }
