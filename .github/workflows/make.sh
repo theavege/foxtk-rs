@@ -46,8 +46,8 @@ function _rust
     # open a display. The runtime test stays under xvfb in the workflow.
     "${cmd}" test -p foxtk --lib --release
     "${cmd}" fmt --check --all
-    "${cmd}" check  --examples "${features}"
-    "${cmd}" build  --examples "${features}" --release
+    "${cmd}" check --examples "${features}"
+    "${cmd}" build --examples "${features}" --release
     "${cmd}" clippy --examples "${features}" --quiet
     "${cmd}" doc --no-deps
 )
