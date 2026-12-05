@@ -24,13 +24,13 @@ utilities where responsiveness matters.
 
 **Minimal dependencies**
 Unlike GTK (which requires a full GObject/GLib runtime) or Qt (which requires
-a large SDK), FOX is largely self-contained. On Linux you need X11 or Wayland
-libraries; on Windows it works out of the box. No heavy runtimes to install or
-distribute.
+a large SDK), FOX is largely self-contained. FOX 1.6, the version this crate
+builds, uses X11 on Linux and the Win32 API on Windows. No separate GUI
+runtime is distributed with the application.
 
 **Truly cross-platform**
-FOX runs on Linux, FreeBSD, and Windows using a single codebase. Your
-application looks and behaves consistently across all platforms.
+FOX itself runs on Linux, FreeBSD, and Windows from one C++ codebase. This
+crate's supported builds are Linux and Windows. macOS is experimental.
 
 **Built-in OpenGL support**
 FOX includes OpenGL widget support out of the box, making it a natural fit for
@@ -52,46 +52,76 @@ and commercial applications without being required to open-source your own code.
 
 The workspace supports Linux and Windows. macOS is being validated in CI and
 is not yet a supported platform. GUI examples need a display server to run.
+Both crates are version `0.0.9`. [crates.io](https://crates.io/crates/foxtk)
+still has `0.0.3`, so `cargo add foxtk` does not install this branch. Depend
+on it from git until `0.0.9` is published:
 
-- **Linux:** the default build downloads and builds FOX 1.6.59 from source.
-  The build also needs FOX 1.6 development files for its headers and
-  `pkg-config` metadata for native dependencies, plus CMake, Ninja, a C++
-  compiler, and libclang for bindgen. On Debian or Ubuntu, install these with
-  install these with `sudo apt install build-essential clang libclang-dev
-  cmake ninja-build pkg-config libfox-1.6-dev xvfb`. The CI setup script also
-  installs `shellcheck` and `shfmt`: `.github/workflows/make.sh setup`. To link
-  against the installed shared FOX library instead, build with
-  `--features nobuild`; FOX 1.6 development files and `pkg-config` are
-  required. The `nobuild` feature is currently supported on Linux only.
-- **Windows:** install Visual Studio Build Tools with the C++ workload, a
-  Windows SDK, CMake, and libclang. The build script fetches FOX 1.6.59 over
-  HTTPS, verifies its SHA-256 digest, and builds it locally. See
-  `.github/workflows/make.ps1`.
+```toml
+[dependencies]
+foxtk = { git = "https://github.com/theavege/foxtk-rs", branch = "alpha/9" }
+```
+
+`foxtk` features are `nobuild` and `game`. Neither is default.
+
+- **Linux:** the default build downloads FOX 1.6.59, checks its SHA-256, and
+  compiles it. It still probes `pkg-config` for `fox`, so the FOX 1.6
+  development package has to be installed even though the library that gets
+  linked is the one just built. The build also needs CMake, Ninja, a C++
+  compiler, and libclang for bindgen. On Debian or Ubuntu:
+  `sudo apt install build-essential clang libclang-dev cmake ninja-build pkg-config libfox-1.6-dev xvfb`.
+  The CI setup script also installs `shellcheck` and `shfmt`:
+  `.github/workflows/make.sh setup`. `--features nobuild` links the installed
+  shared FOX library instead of building one. `nobuild` is Linux-only.
+- **Windows:** install Visual Studio Build Tools with the C++ workload. The
+  CMake component supplies Ninja, and the LLVM/Clang component supplies
+  libclang. The build script fetches FOX 1.6.59 over HTTPS, verifies its
+  SHA-256 digest, and builds it locally. See `.github/workflows/make.ps1`.
 - **macOS (experimental):** install FOX, CMake, Ninja, `pkgconf`, and LLVM
   with Homebrew (`brew install fox cmake ninja pkgconf llvm`). GUI examples
   also need XQuartz. macOS support will be considered once the CI build passes.
 
-Build the library and examples with `cargo build -p foxtk --examples`. Run the
-standalone calculator and text editor examples with `cargo run -p foxtk
---example fox-calculator` and `cargo run -p foxtk --example fox-adie`. These are compact
-Rust examples inspired by FOX Calculator and Adie; they demonstrate arithmetic,
-file open/save, and the project's `Component` trait, not full feature parity
-with the FOX applications. The component showcase is available with
-`cargo run -p foxtk --example advanced`.
+Build the library and examples with `cargo build -p foxtk --examples`. The
+cargo examples on this branch are `stateless`, `advanced`, `fox-calculator`,
+`fox-adie`, and `fox-scribble`. `stateless` is the minimal `App` and
+`MainWindow`. `advanced` is the component showcase (the 7GUIs-style panels).
+`fox-calculator` and `fox-adie` are compact Rust programs inspired by FOX
+Calculator and Adie: arithmetic, file open/save, and `Component`, not full
+feature parity with those FOX applications.
+
+```text
+cargo run -p foxtk --example stateless
+cargo run -p foxtk --example advanced
+cargo run -p foxtk --example fox-calculator
+cargo run -p foxtk --example fox-adie
+cargo run -p foxtk --example fox-scribble
+```
+
+`--features game` exports `Game` and `Graphics`, the LÖVE-style canvas loop
+used by the game examples. It is not part of the default build and it is not
+a FOX widget API.
+
+```text
+cargo run -p foxtk --features game --example game-snake
+cargo run -p foxtk --features game --example game-arkanoid
+cargo run -p foxtk --features game --example game-minesweeper
+```
+
+`foxtk-sys/examples/simple.c` is a C program built by `.github/workflows/make.sh`.
+It is not a cargo example.
 
 ## Object lifetime
 
 FOX owns parented widgets. Rust does not free them, and a child such as
 `Button` does not borrow its parent. Callbacks rebuild wrappers with
 `ObjectExt::from_raw`, and a `Component` stores its view inside a `'static`
-dispatch closure, so a `Button<'parent>` cannot be named there. That is the
-0.3.0 exception: borrow only where the type can name what it uses.
+dispatch closure, so a `Button<'parent>` cannot be named there. Borrow only
+where the type can name what it uses.
 
 `Timeout<'app>` borrows the `App` and unregisters the timer on drop.
-`TreeItem` borrows its `TreeList`. `DCWindow` borrows the drawable it paints,
-and `DCPrint` borrows the `App`; both are bridge allocations, not child
-widgets, so drop calls the matching `FXDC*_free`. Forgetting `finish` does not
-leak a `DCWindow`.
+`TreeItem<'tree>` borrows its `TreeList`. `DCWindow<'drawable>` borrows the
+drawable it paints, and `DCPrint<'app>` borrows the `App`. Those two are
+bridge allocations, not child widgets, so drop calls `FXDCWindow_free` or
+`FXDCPrint_free`. Forgetting `finish` does not leak a `DCWindow`.
 
 `App::new` is once per process. FOX keeps the `argv` pointer, so the `App`
 holds that vector in a process `OnceLock` instead of leaking it with
@@ -100,7 +130,45 @@ destroy the `FXApp` and does not free `argv`.
 
 `ObjectExt::from_raw` is unsafe. The pointer must be a non-null live object of
 the wrapper's native type and must stay valid for every use of the wrapper.
-Null does not construct a handle.
+Null panics in `from_raw` and does not construct a handle.
+
+Timeouts are milliseconds. `App::add_timeout` passes `ms` through to FOX 1.6
+`FXApp::addTimeout`. FOX 1.7 uses nanoseconds; this crate builds 1.6.59.
+
+## Layout defaults
+
+These constructors add layout that FOX itself does not. `HEIGHT` is 30.
+
+- `HorizontalFrame::new` calls `with_height(30)` and then
+  `with_frame(FrameStyle::Thick)`. The frame is a 30px-tall row with
+  `Layout::FillX`. `HorizontalFrame::new(parent).with_height(0)` replaces that
+  with `Layout::Fill`. `fox-calculator` does this where the row must grow.
+- `Label::new` and `ProgressBar::new` also call `with_height(30)`, so they
+  end on `Layout::FillX` at 30px.
+- `Button::new` and `Label::new` prefix the caption with `&`. FOX treats the
+  next character as a mnemonic. The other text constructors do not.
+- `GroupBox::new` and `VerticalFrame::new` use a thick frame and
+  `Layout::FillX`. `Text::new` uses `Layout::Fill` and `Selector::CHANGED`.
+  `TextField::new` uses `Layout::FillX` and `Selector::CHANGED`.
+
+`WindowExt::set_width` and `set_height` set the FOX size and then replace
+every layout hint through `set_layout`:
+
+| Call | Layout installed |
+| --- | --- |
+| `set_height(0)` | `Layout::Fill` |
+| `set_height(n)` for `n != 0` | `Layout::FixHeight` |
+| `set_width(0)` | `Layout::Fill` |
+| `set_width(n)` for `n != 0` | `Layout::FixWidth` |
+| `with_height(0)` | `set_height(0)`, then `Layout::Fill` |
+| `with_height(n)` for `n != 0` | `set_height(n)`, then `Layout::FillX` |
+| `with_width` | `set_width` only |
+| `set_size` | `set_height`, then `set_width`, then `Layout::Normal` |
+
+A non-zero `with_height` therefore does not keep `FixHeight`. Combining
+`set_width` and `set_height` does not OR the hints together; the last
+`set_layout` wins, and `set_size` finishes on `Layout::Normal`. This is the
+0.0.9 behavior. It is not yet a merge of the previous hints.
 
 ## Components
 
@@ -131,50 +199,57 @@ parent component remains mounted.
 
 ## [Human Interface Guidelines](https://www.fltk.org/hig.php)
 
-## Work in process
+## Public wrappers
 
-- [x] [FXApp](docs/FXApp.md)
-- [x] [Composite](docs/FXComposite.md)
-  - [x] [FXGroupBox](docs/FXComposite.md#FXGroupBox) - Framed container with title
-  - [x] [FXHorizontalFrame](docs/FXComposite.md#FXHorizontalFrame) - Basic horizontal packing
-  - [x] [FXVerticalFrame](docs/FXComposite.md#FXVerticalFrame) - Basic vertical packing
-  - [x] [FXSwitcher](docs/FXComposite.md#FXSwitcher)
-  - [x] [FXSplitter](docs/FXComposite.md#FXSplitter) - Resizable panes
-  - [x] [FXTabBook](docs/FXComposite.md#FXTabBook) - Tabbed interface
-  - [x] [FXTabItem](docs/FXComposite.md#FXTabItem) - Tab item for TabBook
-- [x] Widgets
-  - [x] [Outputs](docs/FXOutputExt.md)
-    - [x] [FXLabel](docs/FXOutputExt.md#FXLabel) - Text and icon display
-    - [x] [FXProgressBar](docs/FXOutputExt.md#FXProgressBar)
-  - [x] [Inputs](docs/FXInputExt.md)
-    - [x] Triggers
-      - [x] [FXArrowButton](docs/FXInputExt.md#FXArrowButton) - Standart push button
-      - [x] [FXButton](docs/FXInputExt.md#FXButton) - Standart push button
-      - [x] [FXCheckButton](docs/FXInputExt.md#FXCheckButton)
-      - [x] [FXMDIButton](docs/FXInputExt.md#FXMDIButton)
-      - [x] [FXMDIButton](docs/FXInputExt.md#FXMDIButton)
-      - [x] [FXMenuButton](docs/FXInputExt.md#FXMenuButton)
-      - [x] [FXMenuBar](docs/FXInputExt.md#FXMenuBar) - Top menu bar
-        - [x] [FXMenuPane](docs/FXInputExt.md#FXMenuPane) - Popup menus
-          - [x] [FXMenuCommand](docs/FXInputExt.md#FXMenuCommand) - Menu items
-      - [x] [FXRadioButton](docs/FXInputExt.md#FXRadioButton)
-      - [x] [FXToggleButton](docs/FXInputExt.md#FXToggleButton)
-      - [x] [FXTriStateButton](docs/FXInputExt.md#FXTriStateButton)
-    - [x] String
-      - [x] [FXText](docs/FXInputExt.md#FXText) - Multi-line text editor
-      - [x] [FXTextField](docs/FXInputExt.md#FXTextField) - Single-line text input
-    - [x] [Rangers](docs/FXRangerExt.md)
-      - [x] Numeric
-        - [x] [FXSpinner](docs/FXRangerExt.md#FXSpinner) - Numeric input with arrows
-        - [x] [FXSlider](docs/FXRangerExt.md#FXSlider) - Value slider
-  - [x] [Selectors](docs/FXSelectorExt.md)
-    - [x] [FXList](docs/FXSelectorExt.md#FXList) - Simple item list
-    - [x] [FXListBox](docs/FXSelectorExt.md#FXListBox) - Choise
-- [x] Dialogs
-  - [x] [FXDialogBox](docs/FXDialogBox.md) - Modal and modeless dialogs
-  - [x] [FXFileDialog](docs/FXFileDialog.md) - File open/save dialogs
-- [x] Status
-  - [x] [FXStatusBar](docs/FXStatusBar.md) - Status bar with text and help
+Names below are the Rust types exported by `foxtk` 0.0.9. Notes under
+[`docs/`](docs/) still use FOX class names and older sketches; they are not
+the signatures. `Switcher::set_curent` is deprecated since 0.0.9; call
+`set_current`.
+
+`TextableExt` is implemented for `Button`, `Label`, `Text`, `TextField`, and
+`RadioButton`. `EditableExt` is implemented for `Text` and `TextField`.
+`SelectorExt` is implemented for `ComboBox`, `List`, `ListBox`, and
+`ColorList`. `RangerExt` is the integer range API for `Dial`, `Knob`,
+`Slider`, and `Spinner` only. `RealSlider` and `RealSpinner` are separate
+wrappers and do not implement it.
+
+- Application: `App`, `Timeout`, `RecentFiles`, `ToolTip`
+- Windows: `Window`, `TopWindow`, `MainWindow`, `SplashWindow`, `DialogBox`,
+  `Wizard`, `Popup`, `Canvas`, `DragCorner`, `ScrollCorner`, `ScrollPane`,
+  `ScrollWindow`
+- Layout: `GroupBox`, `Packer`, `HorizontalFrame`, `VerticalFrame`, `Matrix`,
+  `Splitter`, `FourSplitter`, `Spring`, `Switcher`, `ScrollBar`,
+  `HorizontalSeparator`, `VerticalSeparator`, `Separator`. `Composite` is a
+  handle with no `new`.
+- Buttons: `Button`, `ArrowButton`, `CheckButton`, `RadioButton`,
+  `ToggleButton`, `TriStateButton`
+- Text and status: `Label`, `Text`, `TextField`, `ProgressBar`, `StatusBar`,
+  `StatusLine`, `SevenSegment`
+- Values: `Slider`, `RealSlider`, `Spinner`, `RealSpinner`, `Dial`, `Knob`,
+  `Ruler`
+- Lists and trees: `List`, `ListBox`, `ComboBox`, `IconList`, `Table`,
+  `TableItem`, `TreeList`, `TreeItem`, `TreeListBox`, `FoldingList`, `Header`,
+  `DriveBox`, `DirBox`, `DirList`, `DirSelector`, `FileList`, `FileSelector`
+- Menus: `MenuBar`, `MenuPane`, `MenuButton`, `MenuTitle`, `MenuCommand`,
+  `MenuCheck`, `MenuRadio`, `MenuCaption`, `MenuCascade`, `MenuSeparator`,
+  `OptionMenu`, `OptionButton` (`FXOption`)
+- Tabs: `TabBar`, `TabBook`, `TabItem`, `Shutter`, `ShutterItem`
+- Images and drawing: `Image`, `Icon`, `Bitmap`, `Cursor`, `ImageView`,
+  `ImageFrame`, `BitmapView`, `BitmapFrame`, `DCWindow`, `DCPrint`
+- Color: `Color`, `ColorSelector`, `ColorDialog`, `ColorWell`, `ColorWheel`,
+  `ColorList`, `ColorBar`, `ColorRing`, `GradientBar`
+- Dock and toolbar: `ToolBar`, `ToolBarGrip`, `ToolBarTab`, `ToolBarShell`,
+  `DockBar`, `DockSite`, `DockTitle`
+- OpenGL: `GLVisual`, `GLCanvas`, `GLViewer`
+- MDI: `MDIClient`, `MDIChild`, `MDIMenu`, `MDIDeleteButton`,
+  `MDIMaximizeButton`, `MDIMinimizeButton`, `MDIRestoreButton`,
+  `MDIWindowButton`
+- Dialogs: `FileDialog`, `DirDialog`, `FontDialog`, `FontSelector`,
+  `ColorDialog`, `PrintDialog`, `ProgressDialog`, `ReplaceDialog`,
+  `SearchDialog`. `WindowExt::message`, `open_file_dialog`, and
+  `save_file_dialog` are the convenience calls.
+
+There is no calendar, web view, or video widget.
 
 ## Widget Transition Table
 
@@ -187,10 +262,12 @@ wrapper types and extension traits.
 | GTK+ 3 concept | FOX Toolkit equivalent | FoxTK Rust API | Coverage |
 | --- | --- | --- | --- |
 | `GtkWidget` | `FXWindow` and specialized widget classes | `Window`, `WindowExt` | Core window behavior |
-| `GtkContainer`, `GtkBox` | `FXComposite`, `FXPacker`, `FXHorizontalFrame`, `FXVerticalFrame` | `Packer`, `HorizontalFrame`, `VerticalFrame`, `CompositeExt` | Available |
+| `GtkContainer`, `GtkBox` | `FXComposite`, `FXPacker`, `FXHorizontalFrame`, `FXVerticalFrame` | `Packer`, `HorizontalFrame`, `VerticalFrame`, `CompositeExt` | Available. `Composite` has no `new`. `HorizontalFrame::new` forces a 30px height |
+| `GtkFrame` | `FXGroupBox` | `GroupBox` | Available |
+| `GtkStack` | `FXSwitcher` | `Switcher` | Available. `set_curent` is deprecated since 0.0.9 |
 | `GtkGrid` | `FXMatrix` | `Matrix` | Available |
 | `GtkPaned` | `FXSplitter`, `FX4Splitter` | `Splitter`, `FourSplitter` | Available |
-| `GtkWindow` | `FXMainWindow`, `FXTopWindow` | `MainWindow`, `Window` | Available |
+| `GtkWindow` | `FXMainWindow`, `FXTopWindow` | `MainWindow`, `TopWindow`, `Window` | Available |
 | `GtkDialog`, `GtkMessageDialog` | `FXDialogBox`, FOX message dialogs | `DialogBox`, `WindowExt::message` | Available |
 | `GtkFileChooserDialog` | FOX file and directory dialogs | `FileDialog`, `DirDialog`, `WindowExt` file-dialog helpers | Available |
 | `GtkButton` | `FXButton`, `FXArrowButton` | `Button`, `ArrowButton` | Available |
@@ -199,11 +276,11 @@ wrapper types and extension traits.
 | `GtkEntry` | `FXTextField` | `TextField`, `EditableExt`, `TextableExt` | Available |
 | `GtkTextView` | `FXText` | `Text`, `EditableExt`, `TextableExt` | Available |
 | `GtkProgressBar` | `FXProgressBar` | `ProgressBar` | Available |
-| `GtkScale`, `GtkSpinButton` | `FXSlider`, `FXSpinner`, and real-valued variants | `Slider`, `RealSlider`, `Spinner`, `RealSpinner`, `RangerExt` | Available |
+| `GtkScale`, `GtkSpinButton` | `FXSlider`, `FXDial`, `FXKnob`, `FXSpinner`, and real-valued variants | `Slider`, `Dial`, `Knob`, `Spinner` (`RangerExt`); `RealSlider`, `RealSpinner` | Available. `RangerExt` is integer-only |
 | `GtkComboBox`, `GtkComboBoxText` | `FXComboBox`, `FXListBox` | `ComboBox`, `ListBox`, `SelectorExt` | Available |
 | `GtkListBox`, simple list views | `FXList`, `FXIconList`, `FXTable` | `List`, `IconList`, `Table` | Available; APIs differ |
 | `GtkTreeView` | `FXTreeList`, `FXTreeListBox`, `FXFoldingList` | `TreeList`, `TreeListBox`, `FoldingList` | Available; model/view patterns differ |
-| `GtkNotebook` | `FXTabBook` and `FXTabItem` | `TabBook`, `TabItem` | Available |
+| `GtkNotebook` | `FXTabBook`, `FXTabItem`, `FXTabBar`, `FXShutter` | `TabBook`, `TabItem`, `TabBar`, `Shutter`, `ShutterItem` | Available |
 | `GtkMenuBar`, `GtkMenu`, menu items | FOX menu bar, panes, commands, checks, and radio items | `MenuBar`, `MenuPane`, `MenuCommand`, `MenuCheck`, `MenuRadio` | Available |
 | `GtkToolbar` | FOX toolbar and docking widgets | `ToolBar`, `DockBar`, `DockSite`, `ToolBarGrip` | Available |
 | `GtkScrolledWindow` | `FXScrollWindow`, `FXScrollPane` | `ScrollWindow`, `ScrollPane` | Available |
@@ -215,9 +292,9 @@ wrapper types and extension traits.
 | `GtkTooltip` | FOX tooltip support | `ToolTip` | Available |
 | `GtkCalendar`, web view, video playback | No wrapper or direct equivalent is currently exposed by this project | — | Not currently covered |
 
-For exact FOX behavior and the wrapper methods available in this repository, see the
-focused guides in [`docs/`](docs/) and the crate API documentation. Widget ownership
-follows FOX's parent hierarchy; see [Object lifetime](README.md#object-lifetime).
+The notes in [`docs/`](docs/) use FOX class names and are not the Rust
+signatures. Widget ownership follows FOX's parent hierarchy; see
+[Object lifetime](#object-lifetime).
 
 ## Release plan
 
@@ -227,6 +304,23 @@ only. There is no git tag and no GitHub release for `0.0.9` yet. `0.0.4`
 through `0.0.8` were version bumps, not publishes. Until 1.0.0, a new minor
 version may break the API. `foxtk` depends on the matching `foxtk-sys` version
 with `=`.
+
+### Since crates.io 0.0.3
+
+`0.0.3` (2026-06-17) was one Rust file of wrappers (`App`, buttons, `Canvas`,
+`ComboBox`, frames, `Label`, lists, menus, `ProgressBar`, `ScrollBar`, slider
+and spinner, tabs, `Table`, text, `TreeList`, `MainWindow`) plus optional
+`reqwest`, `chrono`, and `xlsxwriter` features. Those three features are gone.
+`chrono` is a dev-dependency of the examples. The features now are `nobuild`
+and `game`.
+
+On top of that surface, `0.0.9` has the wrappers listed above, including
+dialogs, MDI, docking, OpenGL, color, images, and the file-system widgets.
+`App` can read and write registry ints, reals, colors, and strings, and it
+exposes `RecentFiles`. `from_raw` is unsafe and refuses null. `Component`
+keeps a FOX chore until the callback returns, and a worker thread wakes that
+chore through a FOX input instead of calling FOX itself. `parent` returns
+`Option<Window>` and `root` returns `Window`.
 
 Release from `main` only, after `alpha/9` has been merged and the Make workflow is green on Linux and Windows. Publish `foxtk-sys` first, then `foxtk`. The GitHub release notes are the changelog.
 
@@ -240,22 +334,24 @@ Release from `main` only, after `alpha/9` has been merged and the Make workflow 
 
 ### 0.0.9 — soundness
 
-Already on `alpha/9`, still to merge to `main`: the module split, library tests in Make, the component chore living until its callback returns, and `App` keeping the `argv` that FOX stores.
+On `alpha/9`, not yet merged: the module split, library tests in Make, the
+component chore living until its callback returns, and `App` keeping the
+`argv` that FOX stores.
 
 - [ ] `alpha/9` merged to `main`, Linux and Windows Make green on that commit
-- [ ] `parent` returns `Option<Window>` and `root` returns `Window`, not `Self`
-- [ ] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints
-- [ ] `HorizontalFrame`'s forced 30px height is either removed or documented as the default
-- [ ] changelog covers everything since crates.io `0.0.3`
+- [x] `parent` returns `Option<Window>` and `root` returns `Window`, not `Self`
+- [ ] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
+- [x] `HorizontalFrame`'s forced 30px height is documented as the `new` default. It is not removed
+- [x] changelog covers everything since crates.io `0.0.3`
 - [ ] tag `v0.0.9` and publish both crates
 
 ### 0.1.0 — pre-release people can depend on
 
 - [ ] MSRV pinned to the Rust version CI actually runs, and recorded in the crate
-- [ ] README shows `cargo add foxtk` and the Linux and Windows build requirements
-- [ ] `calculator`, `adie`, and `simple` build in CI
+- [ ] README shows `cargo add foxtk` after `0.0.9` is the crates.io version. Until then the git dependency above is the one that matches this code. Linux and Windows build requirements are in [Building](#building)
+- [ ] `fox-calculator`, `fox-adie`, and `advanced` build in CI. `.github/workflows/make.sh` already builds every example, including those three and the `game` examples; Make runs on `main`
 - [ ] rustdoc builds on docs.rs
-- [ ] these limits are part of the crate docs, not only this file: most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)
+- [ ] these limits are repeated on the types, not only in this file (which `foxtk` includes as its crate docs): most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)
 
 ### 0.2.0 — wake the UI thread
 
