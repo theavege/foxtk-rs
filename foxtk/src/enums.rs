@@ -214,39 +214,6 @@ pub enum RulerOrientation {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Color(u32);
 impl Color {
-    pub fn solarized_background() -> Self {
-        Self::from_rgb(238, 232, 213)
-    }
-    pub fn solarized_background2() -> Self {
-        Self::from_rgb(253, 246, 227)
-    }
-    pub fn solarized_blue() -> Self {
-        Self::from_hex(0x268BD2)
-    }
-    pub fn solarized_cyan() -> Self {
-        Self::from_hex(0x2AA198)
-    }
-    pub fn solarized_foreground() -> Self {
-        Self::from_rgb(7, 54, 66)
-    }
-    pub fn solarized_green() -> Self {
-        Self::from_hex(0x859900)
-    }
-    pub fn solarized_magenta() -> Self {
-        Self::from_hex(0xD33682)
-    }
-    pub fn solarized_orange() -> Self {
-        Self::from_hex(0xcb4b16)
-    }
-    pub fn solarized_red() -> Self {
-        Self::from_hex(0xDC322F)
-    }
-    pub fn solarized_yellow() -> Self {
-        Self::from_hex(0xB58900)
-    }
-    pub fn solarized_violet() -> Self {
-        Self::from_hex(0x6C71C4)
-    }
     pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
         Self(unsafe { foxtk_sys::fx_rgb(r as u32, g as u32, b as u32) })
     }
@@ -255,9 +222,9 @@ impl Color {
     }
     pub fn from_hex(hex: u32) -> Self {
         Self::from_rgb(
-            (hex >> 16) as u8 & 0xff,
-            (hex >> 8) as u8 & 0xff,
-            hex as u8 & 0xff,
+            (hex >> 16 & 0xff) as u8,
+            (hex >> 8 & 0xff) as u8,
+            (hex & 0xff) as u8,
         )
     }
     /// A color already in FOX byte order, such as a value read from the registry.
@@ -267,14 +234,14 @@ impl Color {
     pub fn bits(&self) -> u32 {
         self.0
     }
-    pub fn red(self) -> u32 {
-        unsafe { foxtk_sys::fx_red_val(self.0) }
+    pub fn red(self) -> u8 {
+        unsafe { foxtk_sys::fx_red_val(self.0) as u8 }
     }
-    pub fn green(self) -> u32 {
-        unsafe { foxtk_sys::fx_green_val(self.0) }
+    pub fn green(self) -> u8 {
+        unsafe { foxtk_sys::fx_green_val(self.0) as u8 }
     }
-    pub fn blue(self) -> u32 {
-        unsafe { foxtk_sys::fx_blue_val(self.0) }
+    pub fn blue(self) -> u8 {
+        unsafe { foxtk_sys::fx_blue_val(self.0) as u8 }
     }
     pub fn hilite(self) -> Self {
         Self(unsafe { foxtk_sys::fx_make_hilite_color(self.0) })

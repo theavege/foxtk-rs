@@ -8,6 +8,7 @@ description = "Rust bindings for the FOX Toolkit"
 keywords = ["FOX", "foxtk"]
 categories = ["api-bindings", "gui"]
 edition = "2024"
+rust-version = "1.85"
 
 [features]
 nobuild = ["foxtk-sys/nobuild"]

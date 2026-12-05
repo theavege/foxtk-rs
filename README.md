@@ -328,9 +328,6 @@ Release from `main` only, after `alpha/9` has been merged and the Make workflow 
 |---|---|---|
 | 0.0.9 | yes, first since 0.0.3 | the soundness list below is on `main` |
 | 0.1.0 | yes | a new user can build from the README, and the limits are written down |
-| 0.2.0 | yes | a worker thread can wake the UI thread |
-| 0.3.0 | yes | ownership is either in the types or an explicit, tested exception |
-| 1.0.0 | yes | the supported platforms and the public API are stable |
 
 ### 0.0.9 — soundness
 
@@ -338,34 +335,21 @@ On `alpha/9`, not yet merged: the module split, library tests in Make, the
 component chore living until its callback returns, and `App` keeping the
 `argv` that FOX stores.
 
-- [ ] `alpha/9` merged to `main`, Linux and Windows Make green on that commit
 - [x] `parent` returns `Option<Window>` and `root` returns `Window`, not `Self`
-- [ ] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
 - [x] `HorizontalFrame`'s forced 30px height is documented as the `new` default. It is not removed
-- [x] changelog covers everything since crates.io `0.0.3`
-- [ ] tag `v0.0.9` and publish both crates
-
-### 0.1.0 — pre-release people can depend on
-
-- [ ] MSRV pinned to the Rust version CI actually runs, and recorded in the crate
-- [ ] README shows `cargo add foxtk` after `0.0.9` is the crates.io version. Until then the git dependency above is the one that matches this code. Linux and Windows build requirements are in [Building](#building)
-- [ ] `fox-calculator`, `fox-adie`, and `advanced` build in CI. `.github/workflows/make.sh` already builds every example, including those three and the `game` examples; Make runs on `main`
-- [ ] rustdoc builds on docs.rs
-- [ ] these limits are repeated on the types, not only in this file (which `foxtk` includes as its crate docs): most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)
-
-### 0.2.0 — wake the UI thread
-
 - [x] `ComponentSender::send` from a worker wakes FOX without waiting for a poll, and does not call `addChore` off the UI thread
 - [x] `ComponentOutcome::Stop` removes the chore and worker wake source immediately
-
-### 0.3.0 — ownership
-
 - [x] a child wrapper that can name its parent borrows it, or the docs and a test say why it cannot
 - [x] `ObjectExt::from_raw` stays unsafe
 - [x] dropping a `ComponentMount` cancels that component's chore and worker wake source
+- [x] MSRV pinned to the Rust version CI actually runs, and recorded in the crate
 
-### 1.0.0 — stable
+### 0.1.0 — pre-release people can depend on
 
+- [ ] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
+- [ ] README shows `cargo add foxtk` after `0.0.9` is the crates.io version. Until then the git dependency above is the one that matches this code. Linux and Windows build requirements are in [Building](#building)
+- [ ] rustdoc builds on docs.rs
+- [ ] these limits are repeated on the types, not only in this file (which `foxtk` includes as its crate docs): most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)
 - [ ] Linux and Windows Make are release blockers; macOS is either in that set or documented as unsupported
 - [ ] no open item from the 0.0.9 soundness list
 - [ ] a breaking change after this tag is a major version

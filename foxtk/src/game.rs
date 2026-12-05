@@ -15,6 +15,42 @@ use std::time::Instant;
 use super::prelude::{Color, DrawableExt, Layout, ObjectExt, WindowExt};
 use super::{Canvas, DCWindow};
 
+impl Color {
+    pub fn solarized_background() -> Self {
+        Self::from_rgb(238, 232, 213)
+    }
+    pub fn solarized_background2() -> Self {
+        Self::from_rgb(253, 246, 227)
+    }
+    pub fn solarized_blue() -> Self {
+        Self::from_hex(0x268BD2)
+    }
+    pub fn solarized_cyan() -> Self {
+        Self::from_hex(0x2AA198)
+    }
+    pub fn solarized_foreground() -> Self {
+        Self::from_rgb(7, 54, 66)
+    }
+    pub fn solarized_green() -> Self {
+        Self::from_hex(0x859900)
+    }
+    pub fn solarized_magenta() -> Self {
+        Self::from_hex(0xD33682)
+    }
+    pub fn solarized_orange() -> Self {
+        Self::from_hex(0xcb4b16)
+    }
+    pub fn solarized_red() -> Self {
+        Self::from_hex(0xDC322F)
+    }
+    pub fn solarized_yellow() -> Self {
+        Self::from_hex(0xB58900)
+    }
+    pub fn solarized_violet() -> Self {
+        Self::from_hex(0x6C71C4)
+    }
+}
+
 /// Drawing commands for one paint. Coordinates are canvas pixels.
 pub struct Graphics<'a> {
     canvas: &'a Canvas,
@@ -39,7 +75,6 @@ impl Graphics<'_> {
         }
     }
 
-    #[allow(dead_code)] // snake does not draw circles
     pub fn circle(&self, x: f32, y: f32, radius: f32) {
         let diameter = (radius * 2.0).max(2.0) as i32;
         self.dc.fill_arc(

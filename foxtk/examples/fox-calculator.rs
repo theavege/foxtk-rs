@@ -1499,7 +1499,7 @@ fn paint(button: &foxtk::Button, bits: u32) {
 
 fn paint_group(button: &foxtk::Button, bits: u32) {
     let color = Color::from_bits(bits);
-    let raised = |channel: u32| channel + ((255 - channel) * 3) / 8;
+    let raised = |channel: u8| channel + ((255 - channel) * 3) / 8;
     button.set_back_color(color);
     button.set_hilite_color(Color::from_rgb(
         raised(color.red()),
