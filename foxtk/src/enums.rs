@@ -54,6 +54,10 @@ pub enum MessageBox {
     #[default]
     Ok = 0x10000000,
     OkCancel = 0x20000000,
+    YesNo = 0x30000000,
+    YesNoCancel = 0x40000000,
+    QuitCancel = 0x50000000,
+    QuitSaveCancel = 0x60000000,
 }
 
 #[repr(C)]
@@ -207,19 +211,42 @@ pub enum RulerOrientation {
     Vertical = 1,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Color(u32);
 impl Color {
-    pub fn from_rgb(r: u32, g: u32, b: u32) -> Self {
-        Self(unsafe { foxtk_sys::fx_rgb(r, g, b) })
+    pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self(unsafe { foxtk_sys::fx_rgb(r as u32, g as u32, b as u32) })
     }
-    pub fn from_rgba(r: u32, g: u32, b: u32, a: u32) -> Self {
-        Self(unsafe { foxtk_sys::fx_rgba(r, g, b, a) })
+    pub fn from_rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self(unsafe { foxtk_sys::fx_rgba(r as u32, g as u32, b as u32, a as u32) })
     }
     pub fn from_hex(hex: u32) -> Self {
-        Self::from_rgb((hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff)
+        Self::from_rgb(
+            (hex >> 16 & 0xff) as u8,
+            (hex >> 8 & 0xff) as u8,
+            (hex & 0xff) as u8,
+        )
+    }
+    /// A color already in FOX byte order, such as a value read from the registry.
+    pub fn from_bits(bits: u32) -> Self {
+        Self(bits)
     }
     pub fn bits(&self) -> u32 {
         self.0
+    }
+    pub fn red(self) -> u8 {
+        unsafe { foxtk_sys::fx_red_val(self.0) as u8 }
+    }
+    pub fn green(self) -> u8 {
+        unsafe { foxtk_sys::fx_green_val(self.0) as u8 }
+    }
+    pub fn blue(self) -> u8 {
+        unsafe { foxtk_sys::fx_blue_val(self.0) as u8 }
+    }
+    pub fn hilite(self) -> Self {
+        Self(unsafe { foxtk_sys::fx_make_hilite_color(self.0) })
+    }
+    pub fn shadow(self) -> Self {
+        Self(unsafe { foxtk_sys::fx_make_shadow_color(self.0) })
     }
 }

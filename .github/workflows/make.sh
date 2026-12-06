@@ -34,18 +34,22 @@ function _clang
 
 function _rust
 (
-    declare cmd=cargo
+    declare cmd='cargo' features='--features=game'
     if ! command -v cargo; then
-        sudo apt install -y rustfmt-1.91 rust-1.91-clippy cargo-1.91
-        cmd="$(command -v cargo-1.91)"
+        sudo apt install -y {cargo,rustfmt}-1.85 rust-1.85-clippy
+        cmd="$(command -v cargo-1.85)"
     fi
-    "${cmd}" build --release --examples
     if [[ "$(uname -s)" == Linux ]]; then
-        "${cmd}" build --release --examples --features nobuild
+        features+=',nobuild'
     fi
-    "${cmd}" clippy --quiet --examples
-    "${cmd}" doc --no-deps
+    # Release, not dev: dev would compile FOX a second time. These tests do not
+    # open a display. The runtime test stays under xvfb in the workflow.
+    "${cmd}" test -p foxtk --lib --release
     "${cmd}" fmt --check --all
+    "${cmd}" check --examples "${features}"
+    "${cmd}" build --examples "${features}" --release
+    "${cmd}" clippy --examples "${features}" --quiet
+    "${cmd}" doc --no-deps
 )
 
 set -xeuo pipefail
