@@ -1,6 +1,6 @@
 [package]
 name = "foxtk-sys"
-version = "0.0.8"
+version = "0.0.9"
 authors = ["Artem V. Ageev <artem.v.ageev@gmail.com>"]
 license = "LGPL-2.1-only"
 repository = "https://github.com/theavege/foxtk-rs"
@@ -8,6 +8,7 @@ description = "Rust bindings for the FOX Toolkit"
 keywords = ["FOX", "foxtk"]
 categories = ["external-ffi-bindings"]
 edition = "2024"
+rust-version = "1.85"
 exclude = ["example", "use"]
 
 [features]
@@ -18,7 +19,7 @@ bindgen = { version = "0.73" }
 cc = { version = "1.2", features = ["parallel"] }
 cmake = "0.1"
 flate2 = "1"
-reqwest = { version = "0.13", features = ["json", "native-tls", "blocking"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "blocking"] }
 sha2 = "0.11"
 tar = "0.4"
 
