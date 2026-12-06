@@ -15,6 +15,7 @@ use foxtk::prelude::*;
 
 const STACK: usize = 32;
 const DECIMAL_LIMIT: i32 = 16;
+const GOLDEN_RATIO: f64 = 1.618_033_988_749_895;
 const MOD_INV: u8 = 1;
 const MOD_HYP: u8 = 2;
 const MOD_ENT: u8 = 4;
@@ -706,8 +707,8 @@ impl Model {
         let value = match (hyp, inv) {
             (false, false) => std::f64::consts::PI,
             (false, true) => std::f64::consts::E,
-            (true, false) => std::f64::consts::GOLDEN_RATIO,
-            (true, true) => 1.0 / std::f64::consts::GOLDEN_RATIO,
+            (true, false) => GOLDEN_RATIO,
+            (true, true) => 1.0 / GOLDEN_RATIO,
         };
         self.setnum(value);
         self.set_display_value(value);

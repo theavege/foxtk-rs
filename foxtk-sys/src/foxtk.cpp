@@ -2,12 +2,21 @@
 #define NOMINMAX
 #endif
 
+// Parse the CRT before FOX/platform headers can introduce min/max macros.
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <fx.h>
 #include <fx3d.h>
 #include <FXGradientBar.h>
 #include <FXColorList.h>
+// Keep any FOX/platform macros from leaking into the C++ bridge.
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
 #include "foxtk.h"
 #include <type_traits>
 #include <utility>
@@ -348,6 +357,16 @@ protected:
   {
   }
 };
+
+void clear_wrapper_target(FXWindow* window)
+{
+  if (window) {
+    if (auto target = dynamic_cast<CWrapperTarget*>(window->getTarget())) {
+      window->setTarget(nullptr);
+      delete target;
+    }
+  }
+}
 
 class CTarget : public CWrapperTarget
 {
@@ -970,10 +989,7 @@ extern "C"
     // wrapper-owned one (set via FXWindow_set_target /
     // FXCanvas_set_mouse_callback) before destroying the widget itself,
     // or it leaks. See CWrapperTarget above.
-    if (auto win = dynamic_cast<FXWindow*>(self)) {
-      if (auto tgt = dynamic_cast<CWrapperTarget*>(win->getTarget()))
-        delete tgt;
-    }
+    clear_wrapper_target(dynamic_cast<FXWindow*>(self));
     delete self;
   }
 
@@ -1026,8 +1042,12 @@ extern "C"
   }
   void FXWindow_set_target(FXWindow* self, CbWidget cb, void* ctx, CbDrop drop)
   {
-    if (auto old = dynamic_cast<CTarget*>(self->getTarget()))
-      delete old;
+    if (!self) {
+      if (drop)
+        drop(ctx);
+      return;
+    }
+    clear_wrapper_target(self);
     self->setTarget(new CTarget(cb, ctx, drop));
   }
   void FXWindow_set_selector(FXWindow* self, int val)
@@ -1115,9 +1135,7 @@ extern "C"
       }
       return;
     }
-    if (auto old = dynamic_cast<CWrapperTarget*>(self->getTarget())) {
-      delete old;
-    }
+    clear_wrapper_target(self);
     self->setTarget(new CCloseTarget(cb, ctx, drop));
   }
   void FXWindow_set_shell_title(FXWindow* self, const char* title)
@@ -3323,8 +3341,12 @@ extern "C"
   void FXCanvas_set_mouse_callback(FXCanvas* self, CbMouse cb, void* ctx,
                                    CbDrop drop)
   {
-    if (auto old = dynamic_cast<CMouseTarget*>(self->getTarget()))
-      delete old;
+    if (!self) {
+      if (drop)
+        drop(ctx);
+      return;
+    }
+    clear_wrapper_target(self);
     self->setTarget(as_raw<FXObject>(new CMouseTarget(cb, ctx, drop)));
   }
 

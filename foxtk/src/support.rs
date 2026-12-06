@@ -159,7 +159,7 @@ mod tests {
     fn argv_buffer_address_is_stable_across_move_into_a_slot() {
         use std::sync::OnceLock;
 
-        let mut argv = FoxArgv::from_args(["foxtk", "keep"]);
+        let argv = FoxArgv::from_args(["foxtk", "keep"]);
         let address = argv.ptrs.as_ptr() as usize;
         let first = argv.ptrs[0] as usize;
         let slot: OnceLock<FoxArgv> = OnceLock::new();
