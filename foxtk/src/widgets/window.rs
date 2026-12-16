@@ -4,25 +4,18 @@ use crate::{cmouse_callback, drop_callback_context, to_cstring};
 use foxtk_sys::*;
 use std::ffi::c_void;
 
-impl_widget!(Window, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Window, IdExt, DrawableExt, WindowExt);
 
-impl_widget!(
-    TopWindow,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(TopWindow, IdExt, DrawableExt, WindowExt, TopWindowExt);
 
-impl_widget!(SplashWindow, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(SplashWindow, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl SplashWindow {
     pub fn new(app: &App) -> Self {
         unsafe { Self::from_raw(FXSplashWindow_new(app.as_raw())) }
     }
 }
 
-impl_widget!(Canvas, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Canvas, IdExt, DrawableExt, WindowExt);
 impl Canvas {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXCanvas_new(parent.as_raw() as *mut FXComposite)) }
@@ -53,11 +46,10 @@ impl Canvas {
 impl_widget!(
     DialogBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    TopWindowExt
+    TopWindowExt,
+    CompositeExt
 );
 impl DialogBox {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
@@ -97,11 +89,10 @@ impl DialogBox {
 impl_widget!(
     MainWindow,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    TopWindowExt
+    TopWindowExt,
+    CompositeExt
 );
 impl MainWindow {
     pub fn new(app: &App, title_: &str, w: i32, h: i32) -> Self {
@@ -122,14 +113,7 @@ impl MainWindow {
     }
 }
 
-impl_widget!(
-    Wizard,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(Wizard, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl Wizard {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
         unsafe {
@@ -141,35 +125,28 @@ impl Wizard {
     }
 }
 
-impl_widget!(Popup, IdExt, FrameExt, DrawableExt, WindowExt, TopWindowExt);
+impl_widget!(Popup, IdExt, DrawableExt, WindowExt);
 impl Popup {
     pub fn new(owner: &impl WindowExt) -> Self {
         unsafe { Self::from_raw(FXPopup_new(owner.as_raw() as *mut FXWindow)) }
     }
 }
 
-impl_widget!(DragCorner, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(DragCorner, IdExt, DrawableExt, WindowExt);
 impl DragCorner {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXDragCorner_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(ScrollCorner, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ScrollCorner, IdExt, DrawableExt, WindowExt);
 impl ScrollCorner {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXScrollCorner_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(
-    ScrollPane,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(ScrollPane, IdExt, DrawableExt, WindowExt);
 impl ScrollPane {
     pub fn new(owner: &impl WindowExt, num_visible: i32) -> Self {
         unsafe {
@@ -181,14 +158,7 @@ impl ScrollPane {
     }
 }
 
-impl_widget!(
-    ScrollWindow,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(ScrollWindow, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl ScrollWindow {
     pub fn new(
         parent: &impl CompositeExt,

@@ -2,14 +2,7 @@ use crate::prelude::*;
 use crate::{cstr_lossy, to_cstring};
 use foxtk_sys::*;
 
-impl_widget!(
-    FileDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(FileDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl FileDialog {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
         unsafe {
@@ -59,21 +52,21 @@ impl FileDialog {
     }
 }
 
-impl_widget!(FontSelector, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(
+    FontSelector,
+    IdExt,
+    DrawableExt,
+    WindowExt,
+    PackerExt,
+    CompositeExt
+);
 impl FontSelector {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXFontSelector_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(
-    PrintDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(PrintDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl PrintDialog {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
         unsafe {
@@ -85,14 +78,7 @@ impl PrintDialog {
     }
 }
 
-impl_widget!(
-    ColorDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(ColorDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl ColorDialog {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
         unsafe {
@@ -113,14 +99,7 @@ impl ColorDialog {
     }
 }
 
-impl_widget!(
-    DirDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(DirDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl DirDialog {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
         unsafe {
@@ -160,14 +139,7 @@ impl DirDialog {
     }
 }
 
-impl_widget!(
-    FontDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(FontDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl FontDialog {
     pub fn new(parent: &impl WindowExt, title: &str) -> Self {
         unsafe {
@@ -194,14 +166,7 @@ impl FontDialog {
     }
 }
 
-impl_widget!(
-    ProgressDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(ProgressDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl ProgressDialog {
     pub fn new(parent: &impl WindowExt, caption: &str, label: &str) -> Self {
         unsafe {
@@ -241,14 +206,7 @@ impl ProgressDialog {
     }
 }
 
-impl_widget!(
-    ReplaceDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(ReplaceDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl ReplaceDialog {
     pub fn new(parent: &impl WindowExt, caption: &str) -> Self {
         unsafe {
@@ -287,14 +245,7 @@ impl ReplaceDialog {
     }
 }
 
-impl_widget!(
-    SearchDialog,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(SearchDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl SearchDialog {
     pub fn new(parent: &impl WindowExt, caption: &str) -> Self {
         unsafe {

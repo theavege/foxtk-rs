@@ -5,9 +5,9 @@ use foxtk_sys::*;
 impl_widget!(
     MenuBar,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
+    PackerExt,
     CompositeExt
 );
 impl MenuBar {
@@ -16,14 +16,7 @@ impl MenuBar {
     }
 }
 
-impl_widget!(
-    MenuPane,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(MenuPane, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl MenuPane {
     pub fn new(parent: &impl WindowExt) -> Self {
         unsafe { Self::from_raw(foxtk_sys::FXMenuPane_new(parent.as_raw() as *mut FXWindow)) }
@@ -49,7 +42,7 @@ impl MenuButton {
     }
 }
 
-impl_widget!(MenuTitle, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuTitle, IdExt, DrawableExt, WindowExt);
 impl MenuTitle {
     pub fn new(prt: &impl CompositeExt, text_: &str, pane: &MenuPane) -> Self {
         unsafe {
@@ -63,7 +56,7 @@ impl MenuTitle {
     }
 }
 
-impl_widget!(MenuRadio, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuRadio, IdExt, DrawableExt, WindowExt);
 impl MenuRadio {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {
@@ -75,7 +68,7 @@ impl MenuRadio {
     }
 }
 
-impl_widget!(MenuCheck, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuCheck, IdExt, DrawableExt, WindowExt);
 impl MenuCheck {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {
@@ -87,7 +80,7 @@ impl MenuCheck {
     }
 }
 
-impl_widget!(MenuCommand, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuCommand, IdExt, DrawableExt, WindowExt);
 impl MenuCommand {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {
@@ -106,7 +99,7 @@ impl MenuCommand {
     }
 }
 
-impl_widget!(MenuCaption, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuCaption, IdExt, DrawableExt, WindowExt);
 impl MenuCaption {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {
@@ -118,7 +111,7 @@ impl MenuCaption {
     }
 }
 
-impl_widget!(MenuCascade, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuCascade, IdExt, DrawableExt, WindowExt);
 impl MenuCascade {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {
@@ -130,29 +123,21 @@ impl MenuCascade {
     }
 }
 
-impl_widget!(MenuSeparator, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(MenuSeparator, IdExt, DrawableExt, WindowExt);
 impl MenuSeparator {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXMenuSeparator_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(
-    OptionMenu,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    PackerExt,
-    CompositeExt
-);
+impl_widget!(OptionMenu, IdExt, DrawableExt, WindowExt, FrameExt);
 impl OptionMenu {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXOptionMenu_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(@as OptionButton, FXOption, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(@as OptionButton, FXOption, IdExt, DrawableExt, WindowExt, FrameExt);
 impl OptionButton {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {

@@ -479,6 +479,12 @@ pub trait WindowExt: DrawableExt {
 //~ }
 //~ }
 
+/// Interior padding, frame border, and highlight colors of an `FXFrame`.
+///
+/// FOX 1.6 stores `padtop` and `hiliteColor` separately on `FXFrame`,
+/// `FXPacker`, and `FXTopWindow`. This trait is only for real `FXFrame`
+/// subclasses. Packer padding is [`PackerExt`]; shell padding is
+/// [`TopWindowExt`].
 pub trait FrameExt: WindowExt {
     fn set_hilite_color(&self, color: Color) {
         unsafe { FXFrame_set_hilite_color(self.as_raw() as *mut FXFrame, color.bits()) }
@@ -497,13 +503,13 @@ pub trait FrameExt: WindowExt {
     }
     fn with_frame(self, frame: FrameStyle) -> Self {
         unsafe {
-            FXWindow_set_frame_style(self.as_raw() as *mut FXWindow, frame as u32);
+            FXFrame_set_style(self.as_raw() as *mut FXFrame, frame as u32);
         }
         self
     }
 }
 
-pub trait TextableExt: FrameExt {
+pub trait TextableExt: WindowExt {
     fn text(&self) -> String;
     fn set_font(&self, family: &str, size: i32);
     fn set_text(&self, text: &str);
@@ -550,9 +556,24 @@ pub trait PackerExt: CompositeExt {
         self.set_hspacing(spacing);
         self
     }
+    fn with_pad(self, pad: i32) -> Self {
+        unsafe {
+            FXPacker_set_pad_bottom(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_right(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_left(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_top(self.as_raw() as *mut FXPacker, pad);
+        }
+        self
+    }
+    fn with_frame(self, frame: FrameStyle) -> Self {
+        unsafe {
+            FXPacker_set_frame_style(self.as_raw() as *mut FXPacker, frame as u32);
+        }
+        self
+    }
 }
 
-pub trait SelectorExt: PackerExt {
+pub trait SelectorExt: CompositeExt {
     fn append_item(&self, text: &str);
     fn clear_items(&self);
     fn set_current_item(&self, index: i32);
@@ -596,6 +617,15 @@ pub trait TopWindowExt: WindowExt {
     }
     fn with_vspacing(self, spacing: i32) -> Self {
         self.set_vspacing(spacing);
+        self
+    }
+    fn with_pad(self, pad: i32) -> Self {
+        unsafe {
+            FXTopWindow_set_pad_bottom(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_right(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_left(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_top(self.as_raw() as *mut FXTopWindow, pad);
+        }
         self
     }
 }

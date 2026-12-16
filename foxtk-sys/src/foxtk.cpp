@@ -2052,6 +2052,22 @@ extern "C"
   {
     self->setVSpacing(vspacing);
   }
+  void FXTopWindow_set_pad_bottom(FXTopWindow* self, int pad)
+  {
+    self->setPadBottom(pad);
+  }
+  void FXTopWindow_set_pad_left(FXTopWindow* self, int pad)
+  {
+    self->setPadLeft(pad);
+  }
+  void FXTopWindow_set_pad_right(FXTopWindow* self, int pad)
+  {
+    self->setPadRight(pad);
+  }
+  void FXTopWindow_set_pad_top(FXTopWindow* self, int pad)
+  {
+    self->setPadTop(pad);
+  }
   void FXTopWindow_set_icon(FXTopWindow* self, FXIcon* icon)
   {
     if (self) {
@@ -2714,6 +2730,26 @@ extern "C"
   void FXPacker_set_vspacing(FXPacker* self, int val)
   {
     self->setVSpacing(val);
+  }
+  void FXPacker_set_pad_bottom(FXPacker* self, int pad)
+  {
+    self->setPadBottom(pad);
+  }
+  void FXPacker_set_pad_left(FXPacker* self, int pad)
+  {
+    self->setPadLeft(pad);
+  }
+  void FXPacker_set_pad_right(FXPacker* self, int pad)
+  {
+    self->setPadRight(pad);
+  }
+  void FXPacker_set_pad_top(FXPacker* self, int pad)
+  {
+    self->setPadTop(pad);
+  }
+  void FXPacker_set_frame_style(FXPacker* self, unsigned style)
+  {
+    self->setFrameStyle(style);
   }
 
   //~ FXMatrix.h

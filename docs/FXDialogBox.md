@@ -63,7 +63,6 @@ The `DialogBoxStyle` enum provides the following options:
 `FXDialogBox` implements the following traits:
 - `ObjectExt`
 - `IdExt`
-- `FrameExt`
 - `DrawableExt`
 - `WindowExt`
 - `TopWindowExt`
