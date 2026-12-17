@@ -4,7 +4,7 @@ use foxtk_sys::*;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-impl_widget!(BitmapFrame, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(BitmapFrame, IdExt, DrawableExt, WindowExt, FrameExt);
 impl BitmapFrame {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXBitmapFrame_new(parent.as_raw() as *mut FXComposite)) }
@@ -23,14 +23,14 @@ impl BitmapFrame {
     }
 }
 
-impl_widget!(BitmapView, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(BitmapView, IdExt, DrawableExt, WindowExt);
 impl BitmapView {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXBitmapView_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(ImageFrame, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ImageFrame, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ImageFrame {
     pub fn new(parent: &impl CompositeExt, img: &Image) -> Self {
         unsafe {
@@ -61,7 +61,7 @@ impl Image {
     }
 }
 
-impl_widget!(ImageView, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ImageView, IdExt, DrawableExt, WindowExt);
 impl ImageView {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXImageView_new(parent.as_raw() as *mut FXComposite)) }

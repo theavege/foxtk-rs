@@ -100,7 +100,6 @@ The selected filename, or empty string if cancelled
 `FXFileDialog` implements the following traits:
 - `ObjectExt`
 - `IdExt`
-- `FrameExt`
 - `DrawableExt`
 - `WindowExt`
 - `TopWindowExt`

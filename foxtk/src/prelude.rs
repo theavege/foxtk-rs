@@ -177,10 +177,16 @@ pub trait DrawableExt: IdExt {
 }
 
 pub trait WindowExt: DrawableExt {
+    /// Replace the layout hints. To change one flag and keep the others, OR
+    /// them into [`layout`](Self::layout) and pass the result here.
     fn set_layout(&self, layout: Layout) {
         unsafe {
-            FXWindow_set_layout_hints(self.as_raw() as *mut FXWindow, layout as u32);
+            FXWindow_set_layout_hints(self.as_raw() as *mut FXWindow, layout.bits());
         }
+    }
+    /// Layout hints currently set on this window.
+    fn layout(&self) -> Layout {
+        unsafe { Layout::from_bits(FXWindow_get_layout_hints(self.as_raw() as *const FXWindow)) }
     }
     fn set_enable(&self, enable: bool) {
         match enable {
@@ -326,14 +332,13 @@ pub trait WindowExt: DrawableExt {
             FXWindow_set_selector(self.as_raw() as *mut FXWindow, selector as i32);
         }
     }
+    /// Set the height. A non-zero value fixes that axis and clears `FillY`.
+    /// Zero clears `FixHeight` and sets `FillY`. Other hints stay.
     fn set_height(&self, height: i32) {
         unsafe {
             FXWindow_set_height(self.as_raw() as *mut FXWindow, height);
-        };
-        self.set_layout(match height {
-            0 => Layout::Fill,
-            _ => Layout::FixHeight,
-        });
+        }
+        self.set_layout(self.layout().merge_height(height));
     }
     fn has_focus(&self) -> bool {
         unsafe { FXWindow_has_focus(self.as_raw() as *const FXWindow) != 0 }
@@ -362,30 +367,35 @@ pub trait WindowExt: DrawableExt {
             cstr_lossy(ptr)
         }
     }
+    /// Set the width. A non-zero value fixes that axis and clears `FillX`.
+    /// Zero clears `FixWidth` and sets `FillX`. Other hints stay.
     fn set_width(&self, width: i32) {
         unsafe {
             FXWindow_set_width(self.as_raw() as *mut FXWindow, width);
-        };
-        self.set_layout(match width {
-            0 => Layout::Fill,
-            _ => Layout::FixWidth,
-        });
+        }
+        self.set_layout(self.layout().merge_width(width));
     }
+    /// Set both sizes. Each axis is fixed when its size is non-zero and
+    /// filled when it is zero. Other hints stay.
     fn set_size(&self, width: i32, height: i32) {
-        self.set_height(height);
-        self.set_width(width);
-        self.set_layout(Layout::Normal);
+        unsafe {
+            FXWindow_set_height(self.as_raw() as *mut FXWindow, height);
+            FXWindow_set_width(self.as_raw() as *mut FXWindow, width);
+        }
+        self.set_layout(self.layout().merge_height(height).merge_width(width));
     }
     fn with_size(self, width: i32, height: i32) -> Self {
         self.set_size(width, height);
         self
     }
+    /// Set the height, keep the other hints, and OR a fill flag.
+    /// Non-zero keeps `FixHeight` and sets `FillX`. Zero clears the fixed
+    /// height and sets `Fill`.
     fn with_height(self, height: i32) -> Self {
-        self.set_height(height);
-        self.set_layout(match height {
-            0 => Layout::Fill,
-            _ => Layout::FillX,
-        });
+        unsafe {
+            FXWindow_set_height(self.as_raw() as *mut FXWindow, height);
+        }
+        self.set_layout(self.layout().merge_with_height(height));
         self
     }
     fn with_width(self, width: i32) -> Self {
@@ -479,6 +489,12 @@ pub trait WindowExt: DrawableExt {
 //~ }
 //~ }
 
+/// Interior padding, frame border, and highlight colors of an `FXFrame`.
+///
+/// FOX 1.6 stores `padtop` and `hiliteColor` separately on `FXFrame`,
+/// `FXPacker`, and `FXTopWindow`. This trait is only for real `FXFrame`
+/// subclasses. Packer padding is [`PackerExt`]; shell padding is
+/// [`TopWindowExt`].
 pub trait FrameExt: WindowExt {
     fn set_hilite_color(&self, color: Color) {
         unsafe { FXFrame_set_hilite_color(self.as_raw() as *mut FXFrame, color.bits()) }
@@ -497,13 +513,13 @@ pub trait FrameExt: WindowExt {
     }
     fn with_frame(self, frame: FrameStyle) -> Self {
         unsafe {
-            FXWindow_set_frame_style(self.as_raw() as *mut FXWindow, frame as u32);
+            FXFrame_set_style(self.as_raw() as *mut FXFrame, frame as u32);
         }
         self
     }
 }
 
-pub trait TextableExt: FrameExt {
+pub trait TextableExt: WindowExt {
     fn text(&self) -> String;
     fn set_font(&self, family: &str, size: i32);
     fn set_text(&self, text: &str);
@@ -550,9 +566,24 @@ pub trait PackerExt: CompositeExt {
         self.set_hspacing(spacing);
         self
     }
+    fn with_pad(self, pad: i32) -> Self {
+        unsafe {
+            FXPacker_set_pad_bottom(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_right(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_left(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_top(self.as_raw() as *mut FXPacker, pad);
+        }
+        self
+    }
+    fn with_frame(self, frame: FrameStyle) -> Self {
+        unsafe {
+            FXPacker_set_frame_style(self.as_raw() as *mut FXPacker, frame as u32);
+        }
+        self
+    }
 }
 
-pub trait SelectorExt: PackerExt {
+pub trait SelectorExt: CompositeExt {
     fn append_item(&self, text: &str);
     fn clear_items(&self);
     fn set_current_item(&self, index: i32);
@@ -596,6 +627,15 @@ pub trait TopWindowExt: WindowExt {
     }
     fn with_vspacing(self, spacing: i32) -> Self {
         self.set_vspacing(spacing);
+        self
+    }
+    fn with_pad(self, pad: i32) -> Self {
+        unsafe {
+            FXTopWindow_set_pad_bottom(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_right(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_left(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_top(self.as_raw() as *mut FXTopWindow, pad);
+        }
         self
     }
 }

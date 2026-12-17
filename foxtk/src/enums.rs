@@ -119,16 +119,182 @@ pub enum Decor {
         | 0x01000000,
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub enum Layout {
-    #[default]
-    Normal = 0,
-    FillX = 0x00000400,
-    FillY = 0x00000800,
-    Fill = 0x00000400 | 0x00000800,
-    FixWidth = 0x00000100,
-    FixHeight = 0x00000200,
+/// FOX layout hints. These are a bitfield: combine them with `|`.
+///
+/// [`WindowExt::set_layout`](crate::prelude::WindowExt::set_layout) replaces the hints.
+/// `set_width`, `set_height`, `set_size`, and `with_height` change one part
+/// and keep the rest.
+///
+/// `Normal`, `SideTop`, `Left`, `Top`, `DockSame`, `MinWidth`, and `MinHeight`
+/// are all zero in FOX. `FillColumn` shares its bit with `SideBottom`, and
+/// `FillRow` shares its bit with `SideLeft`.
+#[derive(Clone, Copy, Default, Eq, PartialEq, Hash)]
+pub struct Layout(u32);
+
+#[allow(non_upper_case_globals)]
+impl Layout {
+    pub const Normal: Self = Self(0);
+    pub const SideTop: Self = Self(0);
+    pub const SideBottom: Self = Self(0x00000001);
+    pub const SideLeft: Self = Self(0x00000002);
+    pub const SideRight: Self = Self(0x00000003);
+    pub const FillColumn: Self = Self(0x00000001);
+    pub const FillRow: Self = Self(0x00000002);
+    pub const Left: Self = Self(0);
+    pub const Right: Self = Self(0x00000004);
+    pub const CenterX: Self = Self(0x00000008);
+    pub const FixX: Self = Self(0x0000000c);
+    pub const Top: Self = Self(0);
+    pub const Bottom: Self = Self(0x00000010);
+    pub const CenterY: Self = Self(0x00000020);
+    pub const FixY: Self = Self(0x00000030);
+    pub const DockSame: Self = Self(0);
+    pub const DockNext: Self = Self(0x00000040);
+    pub const FixWidth: Self = Self(0x00000100);
+    pub const FixHeight: Self = Self(0x00000200);
+    pub const MinWidth: Self = Self(0);
+    pub const MinHeight: Self = Self(0);
+    pub const FillX: Self = Self(0x00000400);
+    pub const FillY: Self = Self(0x00000800);
+    pub const Fill: Self = Self(0x00000c00);
+    pub const Explicit: Self = Self(0x0000033c);
+
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+
+    pub const fn contains(self, other: Self) -> bool {
+        other.0 & !self.0 == 0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    /// Non-zero fixes the height. Zero clears that fix and fills vertically.
+    pub(crate) const fn merge_height(self, height: i32) -> Self {
+        self.merge_axis(height, Self::FixHeight, Self::FillY)
+    }
+
+    /// Non-zero fixes the width. Zero clears that fix and fills horizontally.
+    pub(crate) const fn merge_width(self, width: i32) -> Self {
+        self.merge_axis(width, Self::FixWidth, Self::FillX)
+    }
+
+    /// [`merge_height`](Self::merge_height), then `FillX` for a non-zero height
+    /// or `Fill` for zero.
+    pub(crate) const fn merge_with_height(self, height: i32) -> Self {
+        let hints = self.merge_height(height);
+        if height == 0 {
+            hints.union(Self::Fill)
+        } else {
+            hints.union(Self::FillX)
+        }
+    }
+
+    const fn merge_axis(self, size: i32, fix: Self, fill: Self) -> Self {
+        if size == 0 {
+            self.without(fix).union(fill)
+        } else {
+            self.without(fill).union(fix)
+        }
+    }
+}
+
+impl std::ops::BitOr for Layout {
+    type Output = Self;
+
+    fn bitor(self, rhs: Self) -> Self {
+        self.union(rhs)
+    }
+}
+
+impl std::ops::BitOrAssign for Layout {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = self.union(rhs);
+    }
+}
+
+impl std::ops::BitAnd for Layout {
+    type Output = Self;
+
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
+    }
+}
+
+impl std::fmt::Debug for Layout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Layout({:#x})", self.0)
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::Layout;
+
+    #[test]
+    fn flags_or_together() {
+        let hints = Layout::SideLeft | Layout::FillX | Layout::FixHeight;
+        assert_eq!(hints.bits(), 0x00000002 | 0x00000400 | 0x00000200);
+        assert!(hints.contains(Layout::FillX));
+        assert!(hints.contains(Layout::SideLeft));
+        assert!(!hints.contains(Layout::Fill));
+        assert_eq!(Layout::Fill, Layout::FillX | Layout::FillY);
+        assert_eq!(Layout::SideRight, Layout::SideLeft | Layout::SideBottom);
+        assert_eq!(
+            Layout::Explicit,
+            Layout::FixX | Layout::FixY | Layout::FixWidth | Layout::FixHeight
+        );
+        assert_eq!(Layout::Normal.bits(), 0);
+        assert_eq!(Layout::Left, Layout::Normal);
+    }
+
+    #[test]
+    fn size_merges_one_axis() {
+        let hints = Layout::Fill | Layout::SideBottom;
+        assert_eq!(
+            hints.merge_height(30),
+            Layout::FillX | Layout::FixHeight | Layout::SideBottom
+        );
+        assert_eq!(
+            hints.merge_width(12),
+            Layout::FillY | Layout::FixWidth | Layout::SideBottom
+        );
+        assert_eq!(
+            hints.merge_height(30).merge_width(12),
+            Layout::FixHeight | Layout::FixWidth | Layout::SideBottom
+        );
+        assert_eq!(hints.merge_height(0), Layout::Fill | Layout::SideBottom);
+        assert_eq!(
+            (Layout::FixWidth | Layout::SideLeft).merge_width(0),
+            Layout::FillX | Layout::SideLeft
+        );
+    }
+
+    #[test]
+    fn with_height_keeps_the_fixed_height() {
+        assert_eq!(
+            Layout::Normal.merge_with_height(30),
+            Layout::FixHeight | Layout::FillX
+        );
+        assert_eq!(
+            (Layout::FixHeight | Layout::FillX).merge_with_height(0),
+            Layout::Fill
+        );
+        assert_eq!(
+            Layout::SideRight.merge_with_height(0),
+            Layout::Fill | Layout::SideRight
+        );
+    }
 }
 
 #[repr(C)]

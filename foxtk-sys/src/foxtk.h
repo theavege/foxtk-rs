@@ -410,6 +410,7 @@ FXId_get_id(const FXId* self);
   void FXWindow_set_width(FXWindow* self, int width);
   void FXWindow_set_height(FXWindow* self, int height);
   void FXWindow_set_layout_hints(FXWindow* self, unsigned val);
+  unsigned FXWindow_get_layout_hints(const FXWindow* self);
   void FXWindow_set_x(FXWindow* self, int x);
   void FXWindow_set_y(FXWindow* self, int y);
   int FXWindow_get_x(const FXWindow* self);
@@ -768,6 +769,10 @@ FXId_get_id(const FXId* self);
   FOXTK_OPAQUE(FXTopWindow)
   void FXTopWindow_set_hspacing(FXTopWindow* self, int hspacing);
   void FXTopWindow_set_vspacing(FXTopWindow* self, int vspacing);
+  void FXTopWindow_set_pad_bottom(FXTopWindow* self, int pad);
+  void FXTopWindow_set_pad_left(FXTopWindow* self, int pad);
+  void FXTopWindow_set_pad_right(FXTopWindow* self, int pad);
+  void FXTopWindow_set_pad_top(FXTopWindow* self, int pad);
   void FXTopWindow_set_icon(FXTopWindow* self, FXIcon* icon);
   void FXTopWindow_set_mini_icon(FXTopWindow* self, FXIcon* icon);
 
@@ -788,6 +793,11 @@ FXId_get_id(const FXId* self);
   FXPacker* FXPacker_new(FXComposite* prt);
   void FXPacker_set_hspacing(FXPacker* self, int val);
   void FXPacker_set_vspacing(FXPacker* self, int val);
+  void FXPacker_set_pad_bottom(FXPacker* self, int pad);
+  void FXPacker_set_pad_left(FXPacker* self, int pad);
+  void FXPacker_set_pad_right(FXPacker* self, int pad);
+  void FXPacker_set_pad_top(FXPacker* self, int pad);
+  void FXPacker_set_frame_style(FXPacker* self, unsigned style);
 
   //~ FXMatrix.h
   FOXTK_OPAQUE(FXMatrix)

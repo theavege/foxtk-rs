@@ -56,7 +56,6 @@ The current help text
 `FXStatusBar` implements the following traits:
 - `ObjectExt`
 - `IdExt`
-- `FrameExt`
 - `DrawableExt`
 - `WindowExt`
 - `CompositeExt`

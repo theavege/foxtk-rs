@@ -6,7 +6,6 @@ use std::ptr::NonNull;
 impl_widget!(
     ComboBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
     PackerExt,
@@ -22,7 +21,6 @@ impl ComboBox {
 impl_widget!(
     ListBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
     PackerExt,
@@ -36,15 +34,7 @@ impl ListBox {
     }
 }
 
-impl_widget!(
-    List,
-    IdExt,
-    DrawableExt,
-    WindowExt,
-    FrameExt,
-    CompositeExt,
-    PackerExt
-);
+impl_widget!(List, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl List {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXList_new(parent.as_raw() as *mut FXComposite)) }
@@ -52,7 +42,7 @@ impl List {
     }
 }
 
-impl_widget!(Table, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Table, IdExt, DrawableExt, WindowExt);
 impl Table {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXTable_new(parent.as_raw() as *mut FXComposite)) }
@@ -95,14 +85,7 @@ impl Table {
     }
 }
 
-impl_widget!(
-    TreeList,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(TreeList, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl TreeList {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXTreeList_new(parent.as_raw() as *mut FXComposite)) }
@@ -148,11 +131,10 @@ impl ObjectExt for TreeItem<'_> {
 impl_widget!(
     DriveBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl DriveBox {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -163,11 +145,10 @@ impl DriveBox {
 impl_widget!(
     DirBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl DirBox {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -178,11 +159,10 @@ impl DirBox {
 impl_widget!(
     FileSelector,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl FileSelector {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -193,9 +173,9 @@ impl FileSelector {
 impl_widget!(
     TreeListBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
+    PackerExt,
     CompositeExt
 );
 impl TreeListBox {
@@ -204,21 +184,14 @@ impl TreeListBox {
     }
 }
 
-impl_widget!(
-    FoldingList,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(FoldingList, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl FoldingList {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXFoldingList_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(Header, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Header, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Header {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXHeader_new(parent.as_raw() as *mut FXComposite)) }
@@ -232,14 +205,7 @@ impl TableItem {
     }
 }
 
-impl_widget!(
-    DirList,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(DirList, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl DirList {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXDirList_new(parent.as_raw() as *mut FXComposite)) }
@@ -249,11 +215,10 @@ impl DirList {
 impl_widget!(
     DirSelector,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl DirSelector {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -261,30 +226,14 @@ impl DirSelector {
     }
 }
 
-impl_widget!(
-    FileList,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt,
-    PackerExt
-);
+impl_widget!(FileList, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl FileList {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXFileList_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(
-    IconList,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt,
-    PackerExt
-);
+impl_widget!(IconList, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl IconList {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXIconList_new(parent.as_raw() as *mut FXComposite)) }
