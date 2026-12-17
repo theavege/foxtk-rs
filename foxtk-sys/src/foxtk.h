@@ -410,6 +410,7 @@ FXId_get_id(const FXId* self);
   void FXWindow_set_width(FXWindow* self, int width);
   void FXWindow_set_height(FXWindow* self, int height);
   void FXWindow_set_layout_hints(FXWindow* self, unsigned val);
+  unsigned FXWindow_get_layout_hints(const FXWindow* self);
   void FXWindow_set_x(FXWindow* self, int x);
   void FXWindow_set_y(FXWindow* self, int y);
   int FXWindow_get_x(const FXWindow* self);

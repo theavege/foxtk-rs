@@ -1217,6 +1217,10 @@ extern "C"
   {
     self->setLayoutHints(val);
   }
+  unsigned FXWindow_get_layout_hints(const FXWindow* self)
+  {
+    return self ? self->getLayoutHints() : 0;
+  }
   void FXWindow_disable(FXWindow* self)
   {
     self->disable();
