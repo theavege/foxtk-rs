@@ -132,6 +132,13 @@ destroy the `FXApp` and does not free `argv`.
 the wrapper's native type and must stay valid for every use of the wrapper.
 Null panics in `from_raw` and does not construct a handle.
 
+Those handles are not `Send` or `Sync`. `NonNull` would be both; a
+`PhantomData<Rc<()>>` marker, the same one as `ComponentMount`, makes a
+`Button`, `App`, `Timeout`, `DCWindow`, and `DCPrint` UI-thread only. That is
+not a lifetime. `TreeItem` is not `Send` because it borrows a `TreeList`.
+`ComponentSender` stays `Send`, so a worker can deliver an event without
+touching FOX.
+
 Timeouts are milliseconds. `App::add_timeout` passes `ms` through to FOX 1.6
 `FXApp::addTimeout`. FOX 1.7 uses nanoseconds; this crate builds 1.6.59.
 

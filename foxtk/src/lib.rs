@@ -12,7 +12,7 @@ mod macros;
 
 mod support;
 pub(crate) use support::{
-    FoxArgv, HEIGHT, cmouse_callback, cstr_lossy, ctimer_callback, drop_callback_context,
+    FoxArgv, HEIGHT, UiThread, cmouse_callback, cstr_lossy, ctimer_callback, drop_callback_context,
     require_handle, to_cstring,
 };
 
@@ -42,3 +42,40 @@ impl_help!(
 );
 
 impl_selector!(ColorList);
+
+// `NonNull` is `Send + Sync`. These handles must not be. `ComponentSender` must be.
+const _: fn() = || {
+    fn stays_send<T: Send + Sync>() {}
+    stays_send::<prelude::ComponentSender<()>>();
+
+    macro_rules! ui_thread {
+        ($($ty:ty),+ $(,)?) => {$(
+            {
+                trait AmbiguousIfImpl<A> {
+                    fn check() {}
+                }
+                impl<T: ?Sized> AmbiguousIfImpl<()> for T {}
+                impl<T: ?Sized + Send> AmbiguousIfImpl<u8> for T {}
+                let _ = <$ty as AmbiguousIfImpl<_>>::check;
+            }
+            {
+                trait AmbiguousIfImpl<A> {
+                    fn check() {}
+                }
+                impl<T: ?Sized> AmbiguousIfImpl<()> for T {}
+                impl<T: ?Sized + Sync> AmbiguousIfImpl<u8> for T {}
+                let _ = <$ty as AmbiguousIfImpl<_>>::check;
+            }
+        )+};
+    }
+
+    ui_thread!(
+        Button,
+        App,
+        Timeout<'static>,
+        TreeItem<'static>,
+        crate::DCWindow<'static>,
+        crate::DCPrint<'static>,
+        prelude::ComponentMount,
+    );
+};

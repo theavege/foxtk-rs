@@ -64,6 +64,13 @@ impl FoxArgv {
 unsafe impl Send for FoxArgv {}
 unsafe impl Sync for FoxArgv {}
 
+/// FOX handles are UI-thread only. [`std::ptr::NonNull`] is `Send + Sync`, so
+/// a newtype of it would be too. [`std::rc::Rc`] is neither, and
+/// [`PhantomData`](std::marker::PhantomData) of it carries those auto traits
+/// without a lifetime. Same marker as [`crate::prelude::ComponentMount`].
+/// [`crate::prelude::ComponentSender`] does not use it and stays `Send`.
+pub(crate) type UiThread = std::marker::PhantomData<std::rc::Rc<()>>;
+
 /// A null pointer is not a handle. Callers that used to wrap null got an
 /// empty value whose `as_raw` panicked later (`"Empty Button!"`).
 pub(crate) fn require_handle<T>(what: &'static str, ptr: *mut T) -> std::ptr::NonNull<T> {

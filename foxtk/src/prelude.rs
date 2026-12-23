@@ -16,6 +16,10 @@ use {
     },
 };
 
+/// Sends component events from any thread.
+///
+/// `Send`: a worker may own it. A worker send does not call FOX. The UI thread
+/// drains the channel. Widget handles are not `Send`; this sender is.
 pub struct ComponentSender<E> {
     channel: ChannelSender<E>,
     scheduler: Weak<Mutex<ComponentScheduler>>,
@@ -75,7 +79,7 @@ struct ComponentScheduler {
 #[must_use = "keep the mount handle alive while the component is mounted"]
 pub struct ComponentMount {
     scheduler: Arc<Mutex<ComponentScheduler>>,
-    _not_send: PhantomData<Rc<()>>,
+    _not_send: crate::UiThread,
 }
 
 impl Drop for ComponentMount {
@@ -145,7 +149,10 @@ pub trait ObjectExt: Sized {
     /// here, and a [`Component`] stores its view inside a `'static` dispatch
     /// closure, so a lifetime on every child cannot be named. Borrow only where
     /// the type can name what it uses: [`crate::Timeout`], [`crate::TreeItem`],
-    /// and [`crate::DCWindow`].
+    /// [`crate::DCWindow`], and [`crate::DCPrint`].
+    ///
+    /// Handles are not `Send`. FOX runs on the UI thread. A worker keeps a
+    /// [`ComponentSender`] and does not move the handle.
     unsafe fn from_raw(ptr: *mut Self::T) -> Self;
     /// Another wrapper for the same native object.
     fn alias(&self) -> Self {

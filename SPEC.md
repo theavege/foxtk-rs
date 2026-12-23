@@ -69,6 +69,8 @@ Borrow where the type can name what it uses. `Timeout<'app>` borrows its `App` a
 
 `App::new` is once per process. FOX stores `argv`, including a write at `argv[argc]` during construction. That vector lives in a process `OnceLock` every `App` handle holds. It is not `mem::forget`'d, and a second `App::new` panics. Dropping a handle does not destroy the `FXApp` or free `argv` (the static is not dropped).
 
+Widget newtypes, `App`, `Timeout`, `DCWindow`, `DCPrint`, and `ComponentMount` carry `PhantomData<Rc<()>>`, so they are `!Send` and `!Sync`. `NonNull` alone would be both. `TreeItem` is `!Send` because it borrows a `TreeList`. The marker adds no lifetime. `ComponentSender` does not carry it and stays `Send`, so a worker can enqueue an event without calling FOX.
+
 Creation of a widget takes a parent reference and immediately constructs a lightweight wrapper around the bridge's returned pointer. Wrapper `Drop` is not a substitute for FOX parent ownership. Do not free a parent-owned object from Rust.
 
 ## 5. Event and callback model
@@ -128,7 +130,7 @@ Changes to this project should preserve these invariants unless an explicit migr
 
 ## 9. Current design limits and risks
 
-- Most widget wrappers do not encode parent/application lifetimes, so correct destruction order is partly a caller obligation.
+- Most widget wrappers do not encode parent/application lifetimes, so correct destruction order is partly a caller obligation. UI-thread affinity is not a lifetime either: handles are `!Send`.
 - `from_raw` and low-level FFI calls can violate pointer validity and aliasing assumptions if misused.
 - Component worker wakeups use FOX input registrations, which are removed on `Stop` and when the mount is dropped.
 - Build-from-source requires a native toolchain and external FOX source retrieval on a clean build; offline behavior is not guaranteed unless the source is already staged in Cargo's build output.

@@ -101,10 +101,13 @@ impl Icon {
 /// it with the drawable. Drop calls `FXDCWindow_free`, the same ownership as
 /// [`crate::Timeout`]: the borrow names the drawable being painted, and Rust
 /// releases what the bridge allocated. [`Self::finish`] ends the context early.
+/// The lifetime is `PhantomData<&()>`, which is `Send`; the marker is what
+/// keeps this handle on the UI thread.
 #[must_use = "dropping the device context ends the FOX drawing session"]
 pub struct DCWindow<'drawable> {
     handle: Option<NonNull<FXDCWindow>>,
     _drawable: PhantomData<&'drawable ()>,
+    _not_send: crate::UiThread,
 }
 
 impl<'drawable> DCWindow<'drawable> {
@@ -116,6 +119,7 @@ impl<'drawable> DCWindow<'drawable> {
         DCWindow {
             handle: Some(handle),
             _drawable: PhantomData,
+            _not_send: PhantomData,
         }
     }
     fn as_raw(&self) -> *mut FXDCWindow {
@@ -176,6 +180,7 @@ impl Cursor {
 pub struct DCPrint<'app> {
     handle: Option<NonNull<FXDCPrint>>,
     _app: PhantomData<&'app App>,
+    _not_send: crate::UiThread,
 }
 
 impl<'app> DCPrint<'app> {
@@ -187,6 +192,7 @@ impl<'app> DCPrint<'app> {
         DCPrint {
             handle: Some(handle),
             _app: PhantomData,
+            _not_send: PhantomData,
         }
     }
     fn release(&mut self) {
