@@ -1,110 +1,10 @@
+pub use super::component::{Component, ComponentMount, ComponentOutcome, ComponentSender, Sender};
 pub use super::enums::*;
 use {
     super::{cstr_lossy, to_cstring},
     foxtk_sys::*,
-    std::{
-        cell::RefCell,
-        ffi::{c_long, c_void},
-        marker::PhantomData,
-        ptr::NonNull,
-        rc::Rc,
-        sync::{
-            Arc, Mutex, Weak,
-            mpsc::{self, Sender as ChannelSender},
-        },
-        thread::{self, ThreadId},
-    },
+    std::ffi::{c_long, c_void},
 };
-
-pub struct ComponentSender<E> {
-    channel: ChannelSender<E>,
-    scheduler: Weak<Mutex<ComponentScheduler>>,
-}
-
-impl<E> Clone for ComponentSender<E> {
-    fn clone(&self) -> Self {
-        Self {
-            channel: self.channel.clone(),
-            scheduler: self.scheduler.clone(),
-        }
-    }
-}
-
-impl<E> ComponentSender<E> {
-    pub fn send(&self, message: E) -> Result<(), mpsc::SendError<E>> {
-        let Some(scheduler) = self.scheduler.upgrade() else {
-            return Err(mpsc::SendError(message));
-        };
-        let mut scheduler = scheduler.lock().unwrap();
-        if !scheduler.active {
-            return Err(mpsc::SendError(message));
-        }
-        if thread::current().id() == scheduler.ui_thread {
-            self.channel.send(message)?;
-            if scheduler.scheduled {
-                return Ok(());
-            }
-            scheduler.scheduled = true;
-            unsafe {
-                FXApp_schedule_chore(scheduler.app as *mut FXApp, scheduler.chore as *mut FXChore);
-            }
-            return Ok(());
-        }
-        if !scheduler.scheduled {
-            let signaled = unsafe { FXWakeup_signal(scheduler.wakeup as *mut FXWakeup) != 0 };
-            if !signaled {
-                return Err(mpsc::SendError(message));
-            }
-            scheduler.scheduled = true;
-        }
-        self.channel.send(message)
-    }
-}
-
-pub type Sender<E> = ComponentSender<E>;
-
-struct ComponentScheduler {
-    app: usize,
-    chore: usize,
-    wakeup: usize,
-    ui_thread: ThreadId,
-    active: bool,
-    scheduled: bool,
-}
-
-#[must_use = "keep the mount handle alive while the component is mounted"]
-pub struct ComponentMount {
-    scheduler: Arc<Mutex<ComponentScheduler>>,
-    _not_send: PhantomData<Rc<()>>,
-}
-
-impl Drop for ComponentMount {
-    fn drop(&mut self) {
-        deactivate_component_scheduler(&self.scheduler);
-    }
-}
-
-fn deactivate_component_scheduler(scheduler: &Arc<Mutex<ComponentScheduler>>) {
-    let (app, chore, wakeup) = {
-        let mut scheduler = scheduler.lock().unwrap();
-        if !scheduler.active {
-            return;
-        }
-        scheduler.active = false;
-        (scheduler.app, scheduler.chore, scheduler.wakeup)
-    };
-    unsafe {
-        FXApp_remove_chore(app as *mut FXApp, chore as *mut FXChore);
-        FXApp_remove_wakeup(app as *mut FXApp, wakeup as *mut FXWakeup);
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ComponentOutcome {
-    Unchanged,
-    Changed,
-    Stop,
-}
 
 unsafe extern "C" fn ccallback<T: WindowExt>(ptr: *mut FXWindow, context: *mut c_void) -> c_long {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
@@ -145,7 +45,10 @@ pub trait ObjectExt: Sized {
     /// here, and a [`Component`] stores its view inside a `'static` dispatch
     /// closure, so a lifetime on every child cannot be named. Borrow only where
     /// the type can name what it uses: [`crate::Timeout`], [`crate::TreeItem`],
-    /// and [`crate::DCWindow`].
+    /// [`crate::DCWindow`], and [`crate::DCPrint`].
+    ///
+    /// Handles are not `Send`. FOX runs on the UI thread. A worker keeps a
+    /// [`ComponentSender`] and does not move the handle.
     unsafe fn from_raw(ptr: *mut Self::T) -> Self;
     /// Another wrapper for the same native object.
     fn alias(&self) -> Self {
@@ -177,10 +80,16 @@ pub trait DrawableExt: IdExt {
 }
 
 pub trait WindowExt: DrawableExt {
+    /// Replace the layout hints. To change one flag and keep the others, OR
+    /// them into [`layout`](Self::layout) and pass the result here.
     fn set_layout(&self, layout: Layout) {
         unsafe {
-            FXWindow_set_layout_hints(self.as_raw() as *mut FXWindow, layout as u32);
+            FXWindow_set_layout_hints(self.as_raw() as *mut FXWindow, layout.bits());
         }
+    }
+    /// Layout hints currently set on this window.
+    fn layout(&self) -> Layout {
+        unsafe { Layout::from_bits(FXWindow_get_layout_hints(self.as_raw() as *const FXWindow)) }
     }
     fn set_enable(&self, enable: bool) {
         match enable {
@@ -326,14 +235,13 @@ pub trait WindowExt: DrawableExt {
             FXWindow_set_selector(self.as_raw() as *mut FXWindow, selector as i32);
         }
     }
+    /// Set the height. A non-zero value fixes that axis and clears `FillY`.
+    /// Zero clears `FixHeight` and sets `FillY`. Other hints stay.
     fn set_height(&self, height: i32) {
         unsafe {
             FXWindow_set_height(self.as_raw() as *mut FXWindow, height);
-        };
-        self.set_layout(match height {
-            0 => Layout::Fill,
-            _ => Layout::FixHeight,
-        });
+        }
+        self.set_layout(self.layout().merge_height(height));
     }
     fn has_focus(&self) -> bool {
         unsafe { FXWindow_has_focus(self.as_raw() as *const FXWindow) != 0 }
@@ -362,30 +270,35 @@ pub trait WindowExt: DrawableExt {
             cstr_lossy(ptr)
         }
     }
+    /// Set the width. A non-zero value fixes that axis and clears `FillX`.
+    /// Zero clears `FixWidth` and sets `FillX`. Other hints stay.
     fn set_width(&self, width: i32) {
         unsafe {
             FXWindow_set_width(self.as_raw() as *mut FXWindow, width);
-        };
-        self.set_layout(match width {
-            0 => Layout::Fill,
-            _ => Layout::FixWidth,
-        });
+        }
+        self.set_layout(self.layout().merge_width(width));
     }
+    /// Set both sizes. Each axis is fixed when its size is non-zero and
+    /// filled when it is zero. Other hints stay.
     fn set_size(&self, width: i32, height: i32) {
-        self.set_height(height);
-        self.set_width(width);
-        self.set_layout(Layout::Normal);
+        unsafe {
+            FXWindow_set_height(self.as_raw() as *mut FXWindow, height);
+            FXWindow_set_width(self.as_raw() as *mut FXWindow, width);
+        }
+        self.set_layout(self.layout().merge_height(height).merge_width(width));
     }
     fn with_size(self, width: i32, height: i32) -> Self {
         self.set_size(width, height);
         self
     }
+    /// Set the height, keep the other hints, and OR a fill flag.
+    /// Non-zero keeps `FixHeight` and sets `FillX`. Zero clears the fixed
+    /// height and sets `Fill`.
     fn with_height(self, height: i32) -> Self {
-        self.set_height(height);
-        self.set_layout(match height {
-            0 => Layout::Fill,
-            _ => Layout::FillX,
-        });
+        unsafe {
+            FXWindow_set_height(self.as_raw() as *mut FXWindow, height);
+        }
+        self.set_layout(self.layout().merge_with_height(height));
         self
     }
     fn with_width(self, width: i32) -> Self {
@@ -479,6 +392,12 @@ pub trait WindowExt: DrawableExt {
 //~ }
 //~ }
 
+/// Interior padding, frame border, and highlight colors of an `FXFrame`.
+///
+/// FOX 1.6 stores `padtop` and `hiliteColor` separately on `FXFrame`,
+/// `FXPacker`, and `FXTopWindow`. This trait is only for real `FXFrame`
+/// subclasses. Packer padding is [`PackerExt`]; shell padding is
+/// [`TopWindowExt`].
 pub trait FrameExt: WindowExt {
     fn set_hilite_color(&self, color: Color) {
         unsafe { FXFrame_set_hilite_color(self.as_raw() as *mut FXFrame, color.bits()) }
@@ -497,13 +416,13 @@ pub trait FrameExt: WindowExt {
     }
     fn with_frame(self, frame: FrameStyle) -> Self {
         unsafe {
-            FXWindow_set_frame_style(self.as_raw() as *mut FXWindow, frame as u32);
+            FXFrame_set_style(self.as_raw() as *mut FXFrame, frame as u32);
         }
         self
     }
 }
 
-pub trait TextableExt: FrameExt {
+pub trait TextableExt: WindowExt {
     fn text(&self) -> String;
     fn set_font(&self, family: &str, size: i32);
     fn set_text(&self, text: &str);
@@ -550,9 +469,24 @@ pub trait PackerExt: CompositeExt {
         self.set_hspacing(spacing);
         self
     }
+    fn with_pad(self, pad: i32) -> Self {
+        unsafe {
+            FXPacker_set_pad_bottom(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_right(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_left(self.as_raw() as *mut FXPacker, pad);
+            FXPacker_set_pad_top(self.as_raw() as *mut FXPacker, pad);
+        }
+        self
+    }
+    fn with_frame(self, frame: FrameStyle) -> Self {
+        unsafe {
+            FXPacker_set_frame_style(self.as_raw() as *mut FXPacker, frame as u32);
+        }
+        self
+    }
 }
 
-pub trait SelectorExt: PackerExt {
+pub trait SelectorExt: CompositeExt {
     fn append_item(&self, text: &str);
     fn clear_items(&self);
     fn set_current_item(&self, index: i32);
@@ -596,6 +530,15 @@ pub trait TopWindowExt: WindowExt {
     }
     fn with_vspacing(self, spacing: i32) -> Self {
         self.set_vspacing(spacing);
+        self
+    }
+    fn with_pad(self, pad: i32) -> Self {
+        unsafe {
+            FXTopWindow_set_pad_bottom(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_right(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_left(self.as_raw() as *mut FXTopWindow, pad);
+            FXTopWindow_set_pad_top(self.as_raw() as *mut FXTopWindow, pad);
+        }
         self
     }
 }
@@ -678,128 +621,4 @@ pub trait RangerExt: WindowExt {
         self.set_value(value);
         self
     }
-}
-
-type ComponentDispatchSlot = Rc<RefCell<Option<Box<dyn FnMut()>>>>;
-
-pub trait Component: Sized + 'static {
-    type Event: 'static;
-    type State: Default + 'static;
-    fn handle(
-        msg: Self::Event,
-        model: &mut Self::State,
-        sender: Sender<Self::Event>,
-    ) -> ComponentOutcome;
-    fn update(&self, model: &Self::State);
-    fn new(parent: &impl CompositeExt, sender: Sender<Self::Event>) -> Self;
-    fn mount(parent: &impl CompositeExt) -> ComponentMount {
-        let (channel, receiver) = mpsc::channel::<Self::Event>();
-        let dispatch_slot: ComponentDispatchSlot = Rc::new(RefCell::new(None));
-        let app = parent.app();
-        let app_ptr = NonNull::new(app.as_raw()).expect("FOX application pointer was null");
-        let scheduler = Arc::new(Mutex::new(ComponentScheduler {
-            app: app_ptr.as_ptr() as usize,
-            chore: 0,
-            wakeup: 0,
-            ui_thread: thread::current().id(),
-            active: true,
-            scheduled: false,
-        }));
-        let chore_context =
-            component_callback_context(dispatch_slot.clone(), Some(scheduler.clone()), true);
-        let chore = NonNull::new(unsafe {
-            FXApp_add_chore(
-                app_ptr.as_ptr(),
-                Some(super::ctimer_callback::<super::App>),
-                chore_context,
-                Some(super::drop_callback_context::<Box<dyn FnMut(super::App) -> bool>>),
-            )
-        })
-        .unwrap_or_else(|| {
-            unsafe {
-                super::drop_callback_context::<Box<dyn FnMut(super::App) -> bool>>(chore_context)
-            };
-            panic!("FOX failed to allocate a component chore");
-        });
-        scheduler.lock().unwrap().chore = chore.as_ptr() as usize;
-        let wakeup_context =
-            component_callback_context(dispatch_slot.clone(), Some(scheduler.clone()), true);
-        let wakeup = NonNull::new(unsafe {
-            FXApp_add_wakeup(
-                app_ptr.as_ptr(),
-                Some(super::ctimer_callback::<super::App>),
-                wakeup_context,
-                Some(super::drop_callback_context::<Box<dyn FnMut(super::App) -> bool>>),
-            )
-        });
-        let Some(wakeup) = wakeup else {
-            unsafe {
-                FXApp_remove_chore(app_ptr.as_ptr(), chore.as_ptr());
-            }
-            panic!("FOX failed to allocate a component wakeup source");
-        };
-        scheduler.lock().unwrap().wakeup = wakeup.as_ptr() as usize;
-        let mount = ComponentMount {
-            scheduler: scheduler.clone(),
-            _not_send: PhantomData,
-        };
-        let sender = ComponentSender {
-            channel,
-            scheduler: Arc::downgrade(&scheduler),
-        };
-        let view = Self::new(parent, sender.clone());
-        let mut model = Self::State::default();
-        view.update(&model);
-        *dispatch_slot.borrow_mut() = Some(Box::new(move || {
-            let mut changed = false;
-            while let Ok(msg) = receiver.try_recv() {
-                match Self::handle(msg, &mut model, sender.clone()) {
-                    ComponentOutcome::Unchanged => {}
-                    ComponentOutcome::Changed => changed = true,
-                    ComponentOutcome::Stop => {
-                        deactivate_component_scheduler(&scheduler);
-                        break;
-                    }
-                }
-            }
-            if changed {
-                view.update(&model);
-            }
-        }));
-        mount
-    }
-    fn run(name: &str, vendor: &str, title: &str, width: i32, height: i32) -> i32 {
-        let app = super::App::new(name, vendor);
-        let win = super::MainWindow::new(&app, title, width, height);
-        let _mount = Self::mount(&win);
-        win.show();
-        app.run()
-    }
-}
-
-fn component_callback_context(
-    dispatch_slot: ComponentDispatchSlot,
-    scheduler: Option<Arc<Mutex<ComponentScheduler>>>,
-    clear_scheduled: bool,
-) -> *mut c_void {
-    let callback: Box<dyn FnMut(super::App) -> bool> = Box::new(move |_| {
-        if let Some(scheduler) = &scheduler {
-            let mut scheduler = scheduler.lock().unwrap();
-            if !scheduler.active {
-                return true;
-            }
-            if clear_scheduled {
-                scheduler.scheduled = false;
-            }
-        }
-        // A modal loop inside handle() re-enters this callback. The outer
-        // dispatch is already draining the channel, so skip instead of panicking.
-        if let Ok(mut slot) = dispatch_slot.try_borrow_mut()
-            && let Some(dispatch) = slot.as_mut()
-        {
-            dispatch();
-        }
-        true
-    });
-    Box::into_raw(Box::new(callback)) as *mut c_void
 }

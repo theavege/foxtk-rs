@@ -47,6 +47,7 @@ impl Drop for AppClaim {
 pub struct Timeout<'app> {
     app: &'app App,
     handle: std::option::Option<NonNull<FXTimeout>>,
+    _not_send: crate::UiThread,
 }
 
 impl Drop for Timeout<'_> {
@@ -62,10 +63,12 @@ impl Drop for Timeout<'_> {
 /// `App::new` is once per process. FOX keeps the `argv` pointer, so every handle
 /// holds the process [`std::sync::OnceLock`] that owns that vector. Dropping a
 /// handle does not destroy the native application and does not free `argv`.
-/// A second `App::new` panics.
+/// A second `App::new` panics. The handle is not `Send`: FOX runs on the UI
+/// thread. A worker sends through [`crate::prelude::ComponentSender`].
 pub struct App {
     ptr: NonNull<FXApp>,
     argv: &'static FoxArgv,
+    _not_send: crate::UiThread,
 }
 
 impl ObjectExt for App {
@@ -82,7 +85,11 @@ impl ObjectExt for App {
         let argv = PROCESS_ARGV.get().unwrap_or_else(|| {
             panic!("App::from_raw: process argv is not installed; call App::new first")
         });
-        Self { ptr, argv }
+        Self {
+            ptr,
+            argv,
+            _not_send: crate::UiThread::new(),
+        }
     }
 }
 
@@ -106,7 +113,11 @@ impl App {
             .set(args)
             .expect("process argv is installed with the single FXApp");
         let argv = PROCESS_ARGV.get().expect("process argv was just installed");
-        Self { ptr, argv }
+        Self {
+            ptr,
+            argv,
+            _not_send: crate::UiThread::new(),
+        }
     }
     /// Repeating timer. `ms` is milliseconds, the unit of FOX 1.6
     /// `FXApp::addTimeout`. FOX 1.7 uses nanoseconds; this crate builds 1.6.
@@ -127,7 +138,11 @@ impl App {
                 drop_callback_context::<Box<dyn FnMut(Self) -> bool>>(context as *mut c_void)
             };
         }
-        Timeout { app: self, handle }
+        Timeout {
+            app: self,
+            handle,
+            _not_send: crate::UiThread::new(),
+        }
     }
     pub fn run(&self) -> i32 {
         unsafe { FXApp_run(self.as_raw()) }

@@ -132,43 +132,46 @@ destroy the `FXApp` and does not free `argv`.
 the wrapper's native type and must stay valid for every use of the wrapper.
 Null panics in `from_raw` and does not construct a handle.
 
+Those handles are not `Send` or `Sync`. `NonNull` would be both; a
+`PhantomData<Rc<()>>` marker, the same one as `ComponentMount`, makes a
+`Button`, `App`, `Timeout`, `DCWindow`, and `DCPrint` UI-thread only. That is
+not a lifetime. `TreeItem` is not `Send` because it borrows a `TreeList`.
+`ComponentSender` stays `Send`, so a worker can deliver an event without
+touching FOX.
+
 Timeouts are milliseconds. `App::add_timeout` passes `ms` through to FOX 1.6
 `FXApp::addTimeout`. FOX 1.7 uses nanoseconds; this crate builds 1.6.59.
 
 ## Layout defaults
 
+`Layout` is the FOX layout bitfield. Combine flags with `|`. `set_layout`
+replaces the layout bits. `set_width`, `set_height`, and `set_size` do not:
+each writes the size, then calls `set_layout` with the previous hints and
+only that axis changed.
+
+A non-zero size fixes that axis (`FixWidth` or `FixHeight`) and clears the
+fill bit on it. Zero clears the fix bit and sets the fill bit (`FillX` or
+`FillY`). The other axis, the side, and the alignment stay. `set_size` does
+not finish on `Normal`.
+
+`with_height(n)` for `n != 0` fixes the height and ORs `FillX`, so the fixed
+height is kept. `with_height(0)` clears the fixed height and ORs `Fill`.
+`with_width` is `set_width` only.
+
 These constructors add layout that FOX itself does not. `HEIGHT` is 30.
 
 - `HorizontalFrame::new` calls `with_height(30)` and then
   `with_frame(FrameStyle::Thick)`. The frame is a 30px-tall row with
-  `Layout::FillX`. `HorizontalFrame::new(parent).with_height(0)` replaces that
-  with `Layout::Fill`. `fox-calculator` does this where the row must grow.
+  `Layout::FixHeight | Layout::FillX`. `HorizontalFrame::new(parent).with_height(0)`
+  clears the fixed height and fills both axes, keeping any other hints.
+  `fox-calculator` does this where the row must grow.
 - `Label::new` and `ProgressBar::new` also call `with_height(30)`, so they
-  end on `Layout::FillX` at 30px.
+  end on `Layout::FixHeight | Layout::FillX` at 30px.
 - `Button::new` and `Label::new` prefix the caption with `&`. FOX treats the
   next character as a mnemonic. The other text constructors do not.
 - `GroupBox::new` and `VerticalFrame::new` use a thick frame and
   `Layout::FillX`. `Text::new` uses `Layout::Fill` and `Selector::CHANGED`.
   `TextField::new` uses `Layout::FillX` and `Selector::CHANGED`.
-
-`WindowExt::set_width` and `set_height` set the FOX size and then replace
-every layout hint through `set_layout`:
-
-| Call | Layout installed |
-| --- | --- |
-| `set_height(0)` | `Layout::Fill` |
-| `set_height(n)` for `n != 0` | `Layout::FixHeight` |
-| `set_width(0)` | `Layout::Fill` |
-| `set_width(n)` for `n != 0` | `Layout::FixWidth` |
-| `with_height(0)` | `set_height(0)`, then `Layout::Fill` |
-| `with_height(n)` for `n != 0` | `set_height(n)`, then `Layout::FillX` |
-| `with_width` | `set_width` only |
-| `set_size` | `set_height`, then `set_width`, then `Layout::Normal` |
-
-A non-zero `with_height` therefore does not keep `FixHeight`. Combining
-`set_width` and `set_height` does not OR the hints together; the last
-`set_layout` wins, and `set_size` finishes on `Layout::Normal`. This is the
-0.0.9 behavior. It is not yet a merge of the previous hints.
 
 ## Components
 
@@ -346,7 +349,7 @@ component chore living until its callback returns, and `App` keeping the
 
 ### 0.1.0 — pre-release people can depend on
 
-- [ ] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
+- [x] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
 - [ ] README shows `cargo add foxtk` after `0.0.9` is the crates.io version. Until then the git dependency above is the one that matches this code. Linux and Windows build requirements are in [Building](#building)
 - [ ] rustdoc builds on docs.rs
 - [ ] these limits are repeated on the types, not only in this file (which `foxtk` includes as its crate docs): most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)

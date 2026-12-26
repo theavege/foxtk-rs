@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-check_consistency.py -- consolidated correctness checks for foxtk.h / foxtk.cpp.
+check_consistency.py -- consolidated correctness checks for foxtk.h / foxtk.cpp
+and the Rust calls into that bridge.
 
 Consolidates the ad hoc checks used throughout this project's development
 into one repeatable script:
@@ -21,7 +22,10 @@ into one repeatable script:
                        compiled translation unit -- not a disconnected fake
                        (catches the FXGradientBar missing-#include bug)
   6. braces          - both files have balanced braces
-  7. widget-coverage - which real FOX classes have zero presence anywhere
+  7. rust-calls      - every bridge function the foxtk crate calls, including
+                       names paste macros expand to, is declared in foxtk.h
+                       (directly or by a header macro) and present in foxtk.cpp
+  8. widget-coverage - which real FOX classes have zero presence anywhere
                        in foxtk.h (report only, not a pass/fail check --
                        some gaps are deliberate: image codecs, math types,
                        internal plumbing that don't belong in this API)
@@ -29,12 +33,14 @@ into one repeatable script:
 Usage:
     python3 check_consistency.py [--header foxtk.h] [--impl foxtk.cpp]
                                   [--fox-include DIR] [--compiler g++]
+                                  [--rust-dir DIR]
 
 Requires `fox-config` on PATH (or --fox-include) to know where the real
-FOX headers live for checks 1 and 5. Exits nonzero if any of checks 1-6
-fail; check 7 is informational only.
+FOX headers live for checks 1 and 5. Exits nonzero if any of checks 1-7
+fail; check 8 is informational only.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -58,7 +64,7 @@ def strip_macro_defs(text):
 # 1. Compile check -- ground truth
 # ---------------------------------------------------------------------------
 def check_compile(impl_path, fox_include, compiler):
-    print(f"[1/7] compile ({compiler}) ... ", end="", flush=True)
+    print(f"[1/8] compile ({compiler}) ... ", end="", flush=True)
     cmd = [compiler, "-c", "-std=c++17", "-Wall", "-Wextra",
            f"-I{fox_include}", impl_path, "-o", "/tmp/_consistency_check.o"]
     result = subprocess.run(cmd, capture_output=True, text=True)
@@ -89,7 +95,7 @@ def extract_new_sigs(text):
 
 
 def check_new_signatures(header_text, impl_text):
-    print("[2/7] _new signature consistency ... ", end="", flush=True)
+    print("[2/8] _new signature consistency ... ", end="", flush=True)
     h = extract_new_sigs(strip_macro_defs(header_text))
     c = extract_new_sigs(strip_macro_defs(impl_text))
     problems = []
@@ -133,7 +139,7 @@ MACRO_EXPANSIONS = {
 
 
 def check_macro_impls(header_text, impl_text):
-    print("[3/7] macro-declared functions have implementations ... ", end="", flush=True)
+    print("[3/8] macro-declared functions have implementations ... ", end="", flush=True)
     header_text = strip_macro_defs(header_text)
     expanded = set()
     for macro, templates in MACRO_EXPANSIONS.items():
@@ -159,7 +165,7 @@ def check_macro_impls(header_text, impl_text):
 # 4. No duplicate function definitions
 # ---------------------------------------------------------------------------
 def check_duplicates(impl_text):
-    print("[4/7] no duplicate function definitions ... ", end="", flush=True)
+    print("[4/8] no duplicate function definitions ... ", end="", flush=True)
     names = re.findall(r'^\s*[\w:\*&<>, ]+?\b(FX\w+)\s*\([^;{]*\)\s*\{', impl_text, re.M)
     dupes = {n: cnt for n, cnt in Counter(names).items() if cnt > 1 and n != 'FXDECLARE'}
     if dupes:
@@ -187,7 +193,7 @@ KNOWN_UNIMPLEMENTED_MACRO_FUNCS = {"FXTable_get_justify", "FXTable_set_justify"}
 
 
 def check_opaque_types(header_text, impl_path, fox_include, compiler):
-    print("[5/7] opaque types resolve to real FOX classes ... ", end="", flush=True)
+    print("[5/8] opaque types resolve to real FOX classes ... ", end="", flush=True)
     stripped = strip_macro_defs(header_text)
     declared = set(re.findall(r'FOXTK_OPAQUE\((\w+)\)', stripped))
     declared |= set(re.findall(r'typedef struct (\w+) \1;', stripped))
@@ -216,7 +222,7 @@ def check_opaque_types(header_text, impl_path, fox_include, compiler):
 # 6. Brace balance
 # ---------------------------------------------------------------------------
 def check_braces(header_text, impl_text):
-    print("[6/7] brace balance ... ", end="", flush=True)
+    print("[6/8] brace balance ... ", end="", flush=True)
     h_bal = header_text.count('{') - header_text.count('}')
     c_bal = impl_text.count('{') - impl_text.count('}')
     if h_bal != 0 or c_bal != 0:
@@ -228,7 +234,132 @@ def check_braces(header_text, impl_text):
 
 
 # ---------------------------------------------------------------------------
-# 7. Widget coverage report (informational, not pass/fail)
+# 7. Rust calls name bridge functions the header declares and the .cpp defines
+# ---------------------------------------------------------------------------
+def declared_bridge_functions(header_text):
+    """Direct declarations plus the functions header macros expand to."""
+    stripped = strip_macro_defs(header_text)
+    declared = set(re.findall(r'\b((?:FX|fx_)\w+)\s*\(', stripped))
+    for macro, templates in MACRO_EXPANSIONS.items():
+        for m in re.finditer(macro + r'\(\s*(\w+)', stripped):
+            widget = m.group(1)
+            for template in templates:
+                declared.add(template.format(w=widget))
+    return declared
+
+
+def strip_rust_comments(text):
+    """Drop // and /* */ comments and ordinary strings. Lifetimes stay.
+
+    Commented-out wrappers are not calls. A lifetime like `'static` is not
+    a character literal.
+    """
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            if j < 0:
+                break
+            out.append("\n")
+            i = j + 1
+            continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            if j < 0:
+                break
+            out.append("\n" * text[i:j].count("\n"))
+            i = j + 2
+            continue
+        if text[i] == '"':
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            out.append('""')
+            continue
+        if text[i] == "'":
+            # 'x' or '\n', not 'static.
+            if i + 2 < n and text[i + 1] != "\\" and text[i + 2] == "'":
+                i += 3
+                continue
+            if (i + 3 < n and text[i + 1] == "\\" and text[i + 3] == "'"):
+                i += 4
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def paste_suffixes(macros_text):
+    """Map `impl_*` macro names to the `[_suffix]` pieces they paste on."""
+    suffixes = {}
+    parts = re.split(r'\bmacro_rules!\s+', macros_text)
+    for part in parts[1:]:
+        name = re.match(r'(\w+)', part).group(1)
+        found = re.findall(r'\[<FX\s+\$name\s+(_\w+)>\]', part)
+        if found:
+            suffixes[name] = found
+    return suffixes
+
+
+def rust_bridge_calls(rust_dir):
+    """Function names the foxtk crate actually calls into the bridge."""
+    macros_path = os.path.join(rust_dir, "src", "macros.rs")
+    suffixes = paste_suffixes(read(macros_path)) if os.path.isfile(macros_path) else {}
+    calls = set()
+    for dirpath, dirnames, filenames in os.walk(rust_dir):
+        dirnames[:] = [d for d in dirnames if d != "target"]
+        for filename in filenames:
+            if not filename.endswith(".rs"):
+                continue
+            text = strip_rust_comments(read(os.path.join(dirpath, filename)))
+            calls.update(re.findall(r'\b((?:FX|fx_)\w+)\s*\(', text))
+            for macro, pieces in suffixes.items():
+                for inv in re.finditer(re.escape(macro) + r'!\s*\((.*?)\)', text, re.S):
+                    idents = re.findall(r'\b([A-Z][A-Za-z0-9]*)\b', inv.group(1))
+                    for ident in idents:
+                        for piece in pieces:
+                            calls.add(f"FX{ident}{piece}")
+    return calls
+
+
+def check_rust_calls(header_text, impl_text, rust_dir):
+    print("[7/8] Rust calls match the bridge ... ", end="", flush=True)
+    if not rust_dir or not os.path.isdir(rust_dir):
+        print("FAIL")
+        print(f"  rust dir not found: {rust_dir}")
+        return False
+    declared = declared_bridge_functions(header_text)
+    try:
+        calls = rust_bridge_calls(rust_dir)
+    except OSError as exc:
+        print("FAIL")
+        print(f"  {exc}")
+        return False
+    problems = []
+    for name in sorted(calls):
+        if name not in declared:
+            problems.append(f"  NOT IN HEADER: {name}")
+            continue
+        if not re.search(r'\b' + re.escape(name) + r'\s*\(', impl_text):
+            problems.append(f"  NOT IN IMPL: {name}")
+    if problems:
+        print("FAIL")
+        print("\n".join(problems))
+        return False
+    print(f"ok ({len(calls)} Rust bridge calls checked)")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# 8. Widget coverage report (informational, not pass/fail)
 # ---------------------------------------------------------------------------
 # Classes that are deliberately out of scope for this API -- image codecs,
 # math/geometry types, streams, exceptions, and other internal plumbing that
@@ -301,7 +432,7 @@ OUT_OF_SCOPE_PATTERNS = [
 
 
 def widget_coverage_report(header_text, fox_include_dir):
-    print("[7/7] widget coverage (informational) ...")
+    print("[8/8] widget coverage (informational) ...")
     import glob
     import os
     all_classes = set()
@@ -336,6 +467,10 @@ def main():
                          help="Path to FOX's include/ dir. Auto-detected via "
                               "`fox-config --cflags` if not given.")
     parser.add_argument("--compiler", default="g++")
+    parser.add_argument("--rust-dir", default=None,
+                         help="Path to the foxtk crate. Default: ./foxtk if "
+                              "present, otherwise the crate next to this "
+                              "script's repository root.")
     args = parser.parse_args()
 
     fox_include = args.fox_include
@@ -355,6 +490,14 @@ def main():
     header_text = read(args.header)
     impl_text = read(args.impl)
 
+    rust_dir = args.rust_dir
+    if rust_dir is None:
+        if os.path.isdir("foxtk"):
+            rust_dir = "foxtk"
+        else:
+            rust_dir = os.path.normpath(os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "..", "..", "foxtk"))
+
     results = [
         check_compile(args.impl, fox_include, args.compiler),
         check_new_signatures(header_text, impl_text),
@@ -362,6 +505,7 @@ def main():
         check_duplicates(impl_text),
         check_opaque_types(header_text, args.impl, fox_include, args.compiler),
         check_braces(header_text, impl_text),
+        check_rust_calls(header_text, impl_text, rust_dir),
     ]
     widget_coverage_report(header_text, fox_include)
 

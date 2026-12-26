@@ -5,11 +5,10 @@ use foxtk_sys::*;
 impl_widget!(
     StatusBar,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl StatusBar {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -40,7 +39,7 @@ impl StatusBar {
     }
 }
 
-impl_widget!(Label, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Label, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Label {
     pub fn new(parent: &impl CompositeExt, title: &str) -> Self {
         unsafe {
@@ -108,7 +107,7 @@ impl ProgressBar {
     }
 }
 
-impl_widget!(Text, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Text, IdExt, DrawableExt, WindowExt);
 impl Text {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXText_new(parent.as_raw() as *mut FXComposite)) }
@@ -183,7 +182,7 @@ impl Text {
     }
 }
 
-impl_widget!(TextField, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(TextField, IdExt, DrawableExt, WindowExt, FrameExt);
 impl TextField {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXTextField_new(parent.as_raw() as *mut FXComposite)) }
@@ -192,14 +191,14 @@ impl TextField {
     }
 }
 
-impl_widget!(StatusLine, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(StatusLine, IdExt, DrawableExt, WindowExt, FrameExt);
 impl StatusLine {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXStatusLine_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(@as SevenSegment, FX7Segment, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(@as SevenSegment, FX7Segment, IdExt, DrawableExt, WindowExt, FrameExt);
 impl SevenSegment {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {

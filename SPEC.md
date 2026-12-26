@@ -52,7 +52,8 @@ This crate presents the user-facing Rust API and depends on the exactly matching
 
 - `app.rs`: `App`, FOX application operations, and a borrowed `Timeout` handle.
 - `widgets/`: concrete widget wrappers grouped by purpose (windows, buttons, text, menus, dialogs, lists, images, values, tabs, docking, MDI, and OpenGL).
-- `prelude.rs`: extension traits for common FOX capabilities, including object/window/frame/composite, text, selector, ranger, and update behavior; it also defines the `Component` abstraction and event sender/outcome types.
+- `prelude.rs`: extension traits for common FOX capabilities, including object/window/frame/composite, text, selector, ranger, and update behavior, and the C callback shims those traits register. It re-exports the component API.
+- `component.rs`: the `Component` runtime. `handle` takes the event, the model, and a sender and has no `&self`. `update` writes the view from the model. `mount` owns the channel, the chore, and the wakeup.
 - `enums.rs`: Rust representations for FOX option/style/value constants.
 - `macros.rs`: internal macros for wrapper declarations and repeated trait implementations.
 - `support.rs`: string and argv ownership helpers and panic-containing FFI callback adapters.
@@ -69,11 +70,15 @@ Borrow where the type can name what it uses. `Timeout<'app>` borrows its `App` a
 
 `App::new` is once per process. FOX stores `argv`, including a write at `argv[argc]` during construction. That vector lives in a process `OnceLock` every `App` handle holds. It is not `mem::forget`'d, and a second `App::new` panics. Dropping a handle does not destroy the `FXApp` or free `argv` (the static is not dropped).
 
+Widget newtypes, `App`, `Timeout`, `DCWindow`, `DCPrint`, and `ComponentMount` carry `PhantomData<Rc<()>>`, so they are `!Send` and `!Sync`. `NonNull` alone would be both. `TreeItem` is `!Send` because it borrows a `TreeList`. The marker adds no lifetime. `ComponentSender` does not carry it and stays `Send`, so a worker can enqueue an event without calling FOX.
+
 Creation of a widget takes a parent reference and immediately constructs a lightweight wrapper around the bridge's returned pointer. Wrapper `Drop` is not a substitute for FOX parent ownership. Do not free a parent-owned object from Rust.
 
 ## 5. Event and callback model
 
-FOX owns the GUI event loop. `App::run` enters it, and native event callbacks are adapted to Rust closures through C callback functions and opaque context pointers. Callback adapters catch Rust panics before crossing the C ABI and return a fallback event result. This prevents unwinding through C++, but it also means a panic is contained rather than propagated through the FOX loop.
+FOX owns the GUI event loop. `App::run` enters it, and native event callbacks are adapted to Rust closures through C callback functions and opaque context pointers. Those adapters wrap the Rust closure in `catch_unwind` and, if it panics, return a fallback event result (`0` or `false`) instead of letting the panic leave the callback.
+
+That fallback is what the unwind panic strategy does. It is what `cargo test` and a dev build do in this workspace, and what a downstream crate does when its panic strategy is `unwind`. `catch_unwind` stays in the adapters for that case. The workspace does not set an application-oriented panic strategy; downstream crates and applications choose their own. A dependent that leaves the default unwind strategy gets the contained fallback, while a dependent that sets `panic = "abort"` aborts instead of returning 0. Both satisfy invariant 1. Only the unwind strategy returns the fallback.
 
 `App::add_timeout` registers a repeating FOX timeout and returns a handle; dropping the handle removes the timeout and its callback context. The timeout callback's boolean is the FOX event result and does not determine whether it repeats. FOX 1.6 timeout units are milliseconds.
 
@@ -86,19 +91,9 @@ FOX owns the GUI event loop. `App::run` enters it, and native event callbacks ar
 - `handle` processes an event and may mutate the model, returning `Unchanged`, `Changed`, or `Stop`.
 - `update` refreshes the view from the model when at least one drained event reports `Changed`.
 
-`mount` owns the receiver, component instance, model, dispatch closure, FOX chore, worker wake input, and scheduler state. Its returned `ComponentMount` must remain alive while mounted; dropping it deactivates dispatch and removes both registered FOX sources. Nested component mounts must likewise be retained.
+`mount` owns the receiver, component instance, model, dispatch closure, FOX chore, worker wake input, and scheduler state. Its returned `ComponentMount` must remain alive while mounted; dropping it deactivates dispatch and removes both registered FOX sources. Nested component mounts must likewise be retained. The scheduler stores the `FXApp`, chore, and wakeup pointers as `NonNull`. A `usize` would strip pointer provenance. Each pointer is recorded only after FOX returns a non-null allocation, and it is used only while the scheduler is active.
 
 Events sent on the UI thread schedule a FOX chore. A worker thread sends through the channel and signals a FOX `addInput()` source (a pipe on Unix-like systems and an event handle on Windows); FOX invokes dispatch on the UI thread, so worker threads never call FOX GUI scheduling functions. `Stop` deactivates the sender/scheduler and immediately removes both the chore and wake input.
-
-### 5.2 Game examples
-
-`Component` is the opt-in event, model, and `update` loop for widget programs. It stays in the prelude because it sits beside FOX targets and `with_callback`.
-
-The snake, arkanoid, and minesweeper examples do not use it. With the `game`
-feature enabled, they share a LÖVE-style canvas loop in `foxtk/src/game.rs`:
-`load`, `update(dt)`, `draw`, and keyboard and mouse callbacks. That module also
-has a 3×5 bitmap font and a small table of FOX keysyms (`0xFF51` is Left). It
-is opt-in example support, not part of the default prelude.
 
 ## 6. Build and platform contract
 
@@ -106,7 +101,7 @@ The supported build targets declared by `foxtk-sys` are Linux, macOS, and Window
 
 Linux-only `nobuild` mode requires installed FOX 1.6 headers, library, and `pkg-config` metadata. The default build requires a C++ toolchain, CMake, Ninja, network access to retrieve the FOX archive on a clean build, and libclang for bindgen. GUI runtime tests/examples require a display server.
 
-`foxtk` and `foxtk-sys` are versioned together; the high-level crate uses an exact dependency version for the sys crate. Cargo workspace profile settings optimize release builds for size, enable LTO, strip symbols, use one codegen unit, and abort on panic.
+`foxtk` and `foxtk-sys` are versioned together; the high-level crate uses an exact dependency version for the sys crate. This workspace leaves release-profile choices to Cargo defaults and downstream applications. Applications and examples that need size, LTO, symbol stripping, or abort-on-panic settings should opt into them explicitly rather than imposing them workspace-wide.
 
 ## 7. API and compatibility policy
 
@@ -118,7 +113,7 @@ The supported API consists of the Rust wrappers and traits actually exported by 
 
 Changes to this project should preserve these invariants unless an explicit migration changes them:
 
-1. C++ exceptions and Rust panics must not unwind across the C ABI boundary.
+1. C++ exceptions and Rust panics must not unwind across the C ABI boundary. Abort does not unwind. `catch_unwind` is what contains a panic and returns a fallback when the panic strategy is unwind; downstream crates follow their own profile (§5).
 2. Callback context allocations must be reclaimed exactly once, including registration failure and handle-drop paths.
 3. FOX widget destruction follows FOX parent/application ownership; wrapper handles must not independently delete parent-owned objects.
 4. Worker threads do not invoke FOX GUI APIs. UI operations and component dispatch that touches widgets run on the UI thread.
@@ -128,7 +123,7 @@ Changes to this project should preserve these invariants unless an explicit migr
 
 ## 9. Current design limits and risks
 
-- Most widget wrappers do not encode parent/application lifetimes, so correct destruction order is partly a caller obligation.
+- Most widget wrappers do not encode parent/application lifetimes, so correct destruction order is partly a caller obligation. UI-thread affinity is not a lifetime either: handles are `!Send`.
 - `from_raw` and low-level FFI calls can violate pointer validity and aliasing assumptions if misused.
 - Component worker wakeups use FOX input registrations, which are removed on `Stop` and when the mount is dropped.
 - Build-from-source requires a native toolchain and external FOX source retrieval on a clean build; offline behavior is not guaranteed unless the source is already staged in Cargo's build output.
@@ -149,7 +144,7 @@ These are design goals, not claims about current implementation:
 ## 11. Repository map
 
 ```text
-Cargo.toml                 workspace and release profile
+Cargo.toml                 workspace members and manifest policy
 README.md                  overview, platform requirements, examples, ownership notes
 foxtk-sys/Cargo.toml        low-level crate and native build dependencies
 foxtk-sys/build.rs         build selection, native compilation, bindgen invocation
@@ -159,7 +154,8 @@ foxtk-sys/src/foxtk.cpp    C++ adapters that invoke FOX
 foxtk-sys/src/CMakeLists.txt native bridge and FOX build definition
 foxtk/src/lib.rs           public module exports and shared trait implementations
 foxtk/src/app.rs           application and timeout API
-foxtk/src/prelude.rs       shared traits and component API
+foxtk/src/prelude.rs       shared traits and callback shims; re-exports Component
+foxtk/src/component.rs     component runtime (sender, mount, handle/update)
 foxtk/src/support.rs       strings, argv, and callback support
 foxtk/src/widgets/         safe-ish typed wrapper surface by widget family
 docs/                      focused widget and toolkit notes
@@ -170,4 +166,4 @@ foxtk/src/game.rs          feature-gated LÖVE-style canvas loop for game exampl
 
 ## 12. Change workflow
 
-A change that crosses the FFI boundary should be reviewed across the C declaration, C++ implementation, generated binding usage, Rust wrapper, and relevant example or test. Build changes should be checked against the documented Linux/Windows contract and macOS status. Ownership, callback, thread-affinity, and failure behavior should be documented alongside any new API that changes those contracts.
+A change that crosses the FFI boundary should be reviewed across the C declaration, C++ implementation, generated binding usage, Rust wrapper, and relevant example or test. `foxtk-sys/src/check_consistency.py` checks `foxtk.h` against `foxtk.cpp` and checks that every bridge function called from the `foxtk` crate is one of those declarations. The Linux CI job runs that script, `cargo fmt --check`, and `cargo clippy`. Build changes should be checked against the documented Linux/Windows contract and macOS status. Ownership, callback, thread-affinity, and failure behavior should be documented alongside any new API that changes those contracts.

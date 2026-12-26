@@ -4,18 +4,25 @@ macro_rules! impl_widget {
         // `Component` stores its view in a `'static` closure, so `Button<'parent>`
         // cannot be named there. Null panics here instead of becoming an empty
         // handle that fails later in `as_raw`.
-        pub struct $name(std::ptr::NonNull<$raw>);
+        //
+        // The pointer is `NonNull`, which is `Send + Sync`. Workers do not touch
+        // FOX, so the handle is `!Send` the same way `ComponentMount` is.
+        // `ComponentSender` stays `Send`. The marker adds no lifetime.
+        pub struct $name {
+            ptr: std::ptr::NonNull<$raw>,
+            _not_send: $crate::UiThread,
+        }
 
         impl ObjectExt for $name {
             type T = $raw;
             fn as_raw(&self) -> *mut Self::T {
-                self.0.as_ptr()
+                self.ptr.as_ptr()
             }
             unsafe fn from_raw(obj: *mut Self::T) -> Self {
-                Self($crate::require_handle(
-                    concat!(stringify!($name), "::from_raw"),
-                    obj,
-                ))
+                Self {
+                    ptr: $crate::require_handle(concat!(stringify!($name), "::from_raw"), obj),
+                    _not_send: $crate::UiThread::new(),
+                }
             }
         }
 

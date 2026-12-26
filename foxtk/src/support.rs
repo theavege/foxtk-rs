@@ -64,6 +64,29 @@ impl FoxArgv {
 unsafe impl Send for FoxArgv {}
 unsafe impl Sync for FoxArgv {}
 
+/// Marker for values which may only be accessed on the FOX UI thread.
+///
+/// FOX handles and component mounts contain this type. Its interior
+/// [`std::rc::Rc`] makes the value neither `Send` nor `Sync`, while the named
+/// wrapper avoids exposing `PhantomData<Rc<_>>` at every handle definition.
+///
+/// This is a compile-time affinity marker, not proof that a call is made on
+/// the correct thread. Constructors and FFI call sites must still document
+/// and uphold their thread requirements. [`crate::prelude::ComponentSender`]
+/// deliberately does not contain this marker and remains `Send`.
+#[derive(Default)]
+pub(crate) struct UiThread {
+    _not_send_or_sync: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl UiThread {
+    pub(crate) const fn new() -> Self {
+        Self {
+            _not_send_or_sync: std::marker::PhantomData,
+        }
+    }
+}
+
 /// A null pointer is not a handle. Callers that used to wrap null got an
 /// empty value whose `as_raw` panicked later (`"Empty Button!"`).
 pub(crate) fn require_handle<T>(what: &'static str, ptr: *mut T) -> std::ptr::NonNull<T> {
