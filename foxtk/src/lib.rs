@@ -16,6 +16,8 @@ pub(crate) use support::{
     require_handle, to_cstring,
 };
 
+mod component;
+
 mod app;
 pub use app::*;
 
