@@ -21,7 +21,7 @@ macro_rules! impl_widget {
             unsafe fn from_raw(obj: *mut Self::T) -> Self {
                 Self {
                     ptr: $crate::require_handle(concat!(stringify!($name), "::from_raw"), obj),
-                    _not_send: std::marker::PhantomData,
+                    _not_send: $crate::UiThread::new(),
                 }
             }
         }

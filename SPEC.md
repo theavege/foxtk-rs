@@ -78,9 +78,7 @@ Creation of a widget takes a parent reference and immediately constructs a light
 
 FOX owns the GUI event loop. `App::run` enters it, and native event callbacks are adapted to Rust closures through C callback functions and opaque context pointers. Those adapters wrap the Rust closure in `catch_unwind` and, if it panics, return a fallback event result (`0` or `false`) instead of letting the panic leave the callback.
 
-That fallback is what the unwind panic strategy does. It is what `cargo test` and a dev build do in this workspace, and what a downstream crate does when its panic strategy is `unwind`. `catch_unwind` stays in the adapters for that case. Do not remove it because this workspace's release profile aborts.
-
-The workspace `[profile.release]` sets `panic = "abort"`. Abort does not unwind, so a release build of this workspace never carries a Rust panic into C++. Invariant 1 holds for that profile whether or not `catch_unwind` runs: there is no unwind to catch, and the process aborts inside the callback. Downstream users follow their own profile. A dependent that leaves the default unwind strategy gets the contained fallback. A dependent that sets `panic = "abort"` aborts instead of returning 0. Both satisfy invariant 1. Only the unwind strategy returns the fallback.
+That fallback is what the unwind panic strategy does. It is what `cargo test` and a dev build do in this workspace, and what a downstream crate does when its panic strategy is `unwind`. `catch_unwind` stays in the adapters for that case. The workspace does not set an application-oriented panic strategy; downstream crates and applications choose their own. A dependent that leaves the default unwind strategy gets the contained fallback, while a dependent that sets `panic = "abort"` aborts instead of returning 0. Both satisfy invariant 1. Only the unwind strategy returns the fallback.
 
 `App::add_timeout` registers a repeating FOX timeout and returns a handle; dropping the handle removes the timeout and its callback context. The timeout callback's boolean is the FOX event result and does not determine whether it repeats. FOX 1.6 timeout units are milliseconds.
 
@@ -97,23 +95,13 @@ The workspace `[profile.release]` sets `panic = "abort"`. Abort does not unwind,
 
 Events sent on the UI thread schedule a FOX chore. A worker thread sends through the channel and signals a FOX `addInput()` source (a pipe on Unix-like systems and an event handle on Windows); FOX invokes dispatch on the UI thread, so worker threads never call FOX GUI scheduling functions. `Stop` deactivates the sender/scheduler and immediately removes both the chore and wake input.
 
-### 5.2 Game examples
-
-`Component` is the opt-in event, model, and `update` loop for widget programs. The implementation lives in `component.rs` and is re-exported from the prelude, so it still sits beside FOX targets and `with_callback`. The split is unchanged: `handle` does not borrow the view, and `update` writes it.
-
-The snake, arkanoid, and minesweeper examples do not use it. With the `game`
-feature enabled, they share a LÖVE-style canvas loop in `foxtk/src/game.rs`:
-`load`, `update(dt)`, `draw`, and keyboard and mouse callbacks. That module also
-has a 3×5 bitmap font and a small table of FOX keysyms (`0xFF51` is Left). It
-is opt-in example support, not part of the default prelude.
-
 ## 6. Build and platform contract
 
 The supported build targets declared by `foxtk-sys` are Linux, macOS, and Windows. The README currently describes Linux and Windows as supported and macOS as experimental pending CI validation. The default path builds a pinned FOX source release locally. Build prerequisites and platform caveats are documented in the root README and `.github/workflows` scripts.
 
 Linux-only `nobuild` mode requires installed FOX 1.6 headers, library, and `pkg-config` metadata. The default build requires a C++ toolchain, CMake, Ninja, network access to retrieve the FOX archive on a clean build, and libclang for bindgen. GUI runtime tests/examples require a display server.
 
-`foxtk` and `foxtk-sys` are versioned together; the high-level crate uses an exact dependency version for the sys crate. Cargo workspace profile settings optimize release builds for size, enable LTO, strip symbols, use one codegen unit, and abort on panic. That `panic = "abort"` setting is this workspace's release profile, not a behavior every downstream build inherits. Abort keeps a release panic out of C++; the contained fallback from `catch_unwind` is the dev and unwind-strategy behavior (§5).
+`foxtk` and `foxtk-sys` are versioned together; the high-level crate uses an exact dependency version for the sys crate. This workspace leaves release-profile choices to Cargo defaults and downstream applications. Applications and examples that need size, LTO, symbol stripping, or abort-on-panic settings should opt into them explicitly rather than imposing them workspace-wide.
 
 ## 7. API and compatibility policy
 
@@ -156,7 +144,7 @@ These are design goals, not claims about current implementation:
 ## 11. Repository map
 
 ```text
-Cargo.toml                 workspace and release profile
+Cargo.toml                 workspace members and manifest policy
 README.md                  overview, platform requirements, examples, ownership notes
 foxtk-sys/Cargo.toml        low-level crate and native build dependencies
 foxtk-sys/build.rs         build selection, native compilation, bindgen invocation

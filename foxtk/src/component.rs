@@ -6,13 +6,12 @@
 use {
     super::{
         ctimer_callback, drop_callback_context,
-        prelude::{CompositeExt, IdExt, ObjectExt},
+        prelude::{CompositeExt, ObjectExt},
     },
     foxtk_sys::*,
     std::{
         cell::RefCell,
         ffi::c_void,
-        marker::PhantomData,
         ptr::NonNull,
         rc::Rc,
         sync::{
@@ -62,11 +61,15 @@ impl<E> ComponentSender<E> {
             return Ok(());
         }
         if !scheduler.scheduled {
+            // Keep the channel send and wakeup under the scheduler lock so a
+            // callback cannot enter between wakeup and enqueue.
+            self.channel.send(message)?;
             let signaled = unsafe { FXWakeup_signal(scheduler.wakeup.as_ptr()) != 0 };
             if !signaled {
-                return Err(mpsc::SendError(message));
+                return Ok(());
             }
             scheduler.scheduled = true;
+            return Ok(());
         }
         self.channel.send(message)
     }
@@ -74,18 +77,86 @@ impl<E> ComponentSender<E> {
 
 pub type Sender<E> = ComponentSender<E>;
 
+/// An owned scheduler reference to FOX's application.
+///
+/// The pointer may be transported with the scheduler, but every FFI call that
+/// uses it is made on the UI thread. This wrapper deliberately does not make
+/// [`crate::App`] itself cross-threadable.
+#[derive(Clone, Copy)]
+struct SchedulerApp(NonNull<FXApp>);
+
+impl SchedulerApp {
+    fn as_ptr(&self) -> *mut FXApp {
+        self.0.as_ptr()
+    }
+}
+
+// The pointer is only transported inside `ComponentScheduler`. FOX application
+// calls performed through it are serialized on the component UI thread.
+unsafe impl Send for SchedulerApp {}
+
+/// An owned scheduler reference to FOX's component chore.
+///
+/// The chore is installed and removed on the UI thread. The pointer may be
+/// transported by the scheduler because it is protected by the scheduler mutex,
+/// but it is never used to call FOX from a worker.
+#[derive(Clone, Copy)]
+struct SchedulerChore(NonNull<FXChore>);
+
+impl SchedulerChore {
+    fn as_ptr(&self) -> *mut FXChore {
+        self.0.as_ptr()
+    }
+}
+
+unsafe impl Send for SchedulerChore {}
+
+/// An owned scheduler reference to FOX's cross-thread wakeup source.
+///
+/// `FXWakeup_signal` is the supported cross-thread operation; it is implemented
+/// with an event or pipe write and may be called from workers. The app-owned
+/// registration and removal operations remain UI-thread operations.
+#[derive(Clone, Copy)]
+struct SchedulerWakeup(NonNull<FXWakeup>);
+
+impl SchedulerWakeup {
+    fn as_ptr(&self) -> *mut FXWakeup {
+        self.0.as_ptr()
+    }
+}
+
+unsafe impl Send for SchedulerWakeup {}
+
 /// FOX pointers for one mounted component.
 ///
 /// `NonNull` keeps the provenance of the pointers FOX returned. A `usize`
 /// would drop it. All three are set before the scheduler is shared, and
-/// they are used only while `active` is set.
+/// they are used only while `active` is set. The wrappers above encode the
+/// limited operations and thread affinity that are valid for each pointer.
 struct ComponentScheduler {
-    app: NonNull<FXApp>,
-    chore: NonNull<FXChore>,
-    wakeup: NonNull<FXWakeup>,
+    app: SchedulerApp,
+    chore: SchedulerChore,
+    wakeup: SchedulerWakeup,
     ui_thread: ThreadId,
     active: bool,
     scheduled: bool,
+}
+
+impl ComponentScheduler {
+    /// Called only from registered FOX callbacks.
+    ///
+    /// Callback entry is serialized by the scheduler mutex. Inactive schedulers
+    /// must not dispatch again, and callbacks which represent an installed
+    /// chore/wakeup clear the pending scheduling bit.
+    fn enter_callback(&mut self, clear_scheduled: bool) -> bool {
+        if !self.active {
+            return false;
+        }
+        if clear_scheduled {
+            self.scheduled = false;
+        }
+        true
+    }
 }
 
 #[must_use = "keep the mount handle alive while the component is mounted"]
@@ -101,6 +172,9 @@ impl Drop for ComponentMount {
 }
 
 fn deactivate_component_scheduler(scheduler: &Arc<Mutex<ComponentScheduler>>) {
+    // Mount/Stop ownership guarantees this call is made on the UI thread.
+    // Scheduler deactivation first removes callbacks from scheduler state;
+    // the following FOX removals may then be performed safely on the UI thread.
     let (app, chore, wakeup) = {
         let mut scheduler = scheduler.lock().unwrap();
         if !scheduler.active {
@@ -178,9 +252,9 @@ pub trait Component: Sized + 'static {
                 panic!("FOX failed to allocate a component wakeup source");
             };
             Mutex::new(ComponentScheduler {
-                app: app_ptr,
-                chore,
-                wakeup,
+                app: SchedulerApp(app_ptr),
+                chore: SchedulerChore(chore),
+                wakeup: SchedulerWakeup(wakeup),
                 ui_thread: thread::current().id(),
                 active: true,
                 scheduled: false,
@@ -188,7 +262,7 @@ pub trait Component: Sized + 'static {
         });
         let mount = ComponentMount {
             scheduler: scheduler.clone(),
-            _not_send: PhantomData,
+            _not_send: crate::UiThread::new(),
         };
         let sender = ComponentSender {
             channel,
@@ -224,6 +298,13 @@ pub trait Component: Sized + 'static {
     }
 }
 
+/// Builds the opaque context owned by one FOX callback registration.
+///
+/// Entry and dispatch scheduling are intentionally separate: callback entry
+/// updates scheduler state under the scheduler mutex, while the UI-thread
+/// dispatch slot performs component work. Modal re-entry may reach this
+/// function again; dispatch slot borrowing makes that re-entry a skip rather
+/// than an unsafe/re-entrant component handle.
 fn component_callback_context(
     dispatch_slot: ComponentDispatchSlot,
     scheduler: Weak<Mutex<ComponentScheduler>>,
@@ -232,11 +313,8 @@ fn component_callback_context(
     let callback: Box<dyn FnMut(crate::App) -> bool> = Box::new(move |_| {
         if let Some(scheduler) = scheduler.upgrade() {
             let mut scheduler = scheduler.lock().unwrap();
-            if !scheduler.active {
+            if !scheduler.enter_callback(clear_scheduled) {
                 return true;
-            }
-            if clear_scheduled {
-                scheduler.scheduled = false;
             }
         }
         // A modal loop inside handle() re-enters this callback. The outer

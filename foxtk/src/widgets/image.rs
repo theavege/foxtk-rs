@@ -119,7 +119,7 @@ impl<'drawable> DCWindow<'drawable> {
         DCWindow {
             handle: Some(handle),
             _drawable: PhantomData,
-            _not_send: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
     fn as_raw(&self) -> *mut FXDCWindow {
@@ -192,7 +192,7 @@ impl<'app> DCPrint<'app> {
         DCPrint {
             handle: Some(handle),
             _app: PhantomData,
-            _not_send: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
     fn release(&mut self) {

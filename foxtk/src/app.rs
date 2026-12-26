@@ -4,7 +4,6 @@ use crate::{
 };
 use foxtk_sys::*;
 use std::ffi::c_void;
-use std::marker::PhantomData;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -89,7 +88,7 @@ impl ObjectExt for App {
         Self {
             ptr,
             argv,
-            _not_send: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
 }
@@ -117,7 +116,7 @@ impl App {
         Self {
             ptr,
             argv,
-            _not_send: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
     /// Repeating timer. `ms` is milliseconds, the unit of FOX 1.6
@@ -142,7 +141,7 @@ impl App {
         Timeout {
             app: self,
             handle,
-            _not_send: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
     pub fn run(&self) -> i32 {
