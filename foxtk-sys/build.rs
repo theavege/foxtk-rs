@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::path::Path;
 
+const COMPILE: &str = "cfoxtk";
+
 #[cfg(all(
     any(target_os = "linux", target_os = "macos", target_os = "windows"),
     not(feature = "nobuild")
@@ -13,7 +15,6 @@ mod build_support;
     not(feature = "nobuild")
 ))]
 
-const COMPILE: &str = "cfoxtk";
 const CAPI: &str = "src/foxtk.cpp";
 #[cfg(all(
     any(target_os = "linux", target_os = "macos", target_os = "windows"),
