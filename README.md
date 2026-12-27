@@ -120,16 +120,22 @@ where the type can name what it uses.
 `Timeout<'app>` borrows the `App` and unregisters the timer on drop.
 `TreeItem<'tree>` borrows its `TreeList`. `DCWindow<'drawable>` borrows the
 drawable it paints, and `DCPrint<'app>` borrows the `App`. Those two are
-bridge allocations, not child widgets, so drop calls `FXDCWindow_free` or
-`FXDCPrint_free`. Forgetting `finish` does not leak a `DCWindow`.
+bridge allocations, not child widgets, so drop normally calls `FXDCWindow_free`
+or `FXDCPrint_free`. If their owner has already been destroyed, release skips
+the native destructor instead of touching deleted state.
 
 `App::new` is once per process. FOX keeps the `argv` pointer, so the `App`
 holds that vector in a process `OnceLock` instead of leaking it with
 `mem::forget`. A second `App::new` panics. Dropping an `App` handle does not
 destroy the `FXApp` and does not free `argv`.
 
-`ObjectExt::from_raw` is unsafe. The pointer must be a non-null live object of
-the wrapper's native type and must stay valid for every use of the wrapper.
+`ObjectExt::from_raw` is unsafe. The pointer must identify a live object of the
+wrapper's native type when called. Handles carry a native generation and check
+it before every FFI call. Aliases retain that generation, and stale handles
+panic instead of reaching deleted memory. Windows are checked against FOX's
+live window tree; table and tree items are invalidated when their owner clears
+or resizes them and when their owning subtree is destroyed. Objects outside
+the bridge's ownership tracking still require the caller to preserve them.
 Null panics in `from_raw` and does not construct a handle.
 
 Those handles are not `Send` or `Sync`. `NonNull` would be both; a

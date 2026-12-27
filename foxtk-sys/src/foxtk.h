@@ -1,5 +1,6 @@
 #ifndef FOXTK_H
 #define FOXTK_H
+#include <stdint.h>
 #define EXT_TEXT(widget)                                                       \
   const char* widget##_get_text(const widget* self);                           \
   void widget##_set_text(widget* self, const char* text);                      \
@@ -115,6 +116,8 @@ extern "C"
   FOXTK_OPAQUE(FXApp)
 
   //~ FXObject.h
+  uint64_t FXObject_acquire(FXObject* self);
+  unsigned char FXObject_is_alive(FXObject* self, uint64_t generation);
   void FXObject_delete(FXObject* self);
 
   //~ FXComposite.h
@@ -544,6 +547,7 @@ FXId_get_id(const FXId* self);
   // so a caller enumerates and checks for empty strings.
   FOXTK_OPAQUE(FXRecentFiles)
   FXRecentFiles* FXRecentFiles_new(FXApp* app);
+  FXApp* FXRecentFiles_get_app(const FXRecentFiles* self);
   int FXRecentFiles_get_max_files(const FXRecentFiles* self);
   void FXRecentFiles_set_max_files(FXRecentFiles* self, int mx);
   const char* FXRecentFiles_get_file(const FXRecentFiles* self, int index);
@@ -935,6 +939,7 @@ FXId_get_id(const FXId* self);
   //~ FXTableItem.h
   FOXTK_OPAQUE(FXTableItem)
   FXTableItem* FXTableItem_new(FXTable* tbl, const char* text);
+  FXApp* FXTableItem_get_app(const FXTableItem* self);
 
   //~ FXCanvas.h
   FOXTK_OPAQUE(FXCanvas)

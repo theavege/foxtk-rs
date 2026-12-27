@@ -1,7 +1,6 @@
 use crate::prelude::*;
-use crate::{cstr_lossy, to_cstring};
+use crate::{Handle, cstr_lossy, to_cstring};
 use foxtk_sys::*;
-use std::ptr::NonNull;
 
 impl_widget!(
     ComboBox,
@@ -111,18 +110,18 @@ impl TreeList {
 }
 
 pub struct TreeItem<'tree>(
-    NonNull<FXTreeItem>,
+    Handle<FXTreeItem>,
     std::marker::PhantomData<&'tree TreeList>,
 );
 
 impl ObjectExt for TreeItem<'_> {
     type T = FXTreeItem;
     fn as_raw(&self) -> *mut Self::T {
-        self.0.as_ptr()
+        self.0.as_raw()
     }
     unsafe fn from_raw(ptr: *mut Self::T) -> Self {
         Self(
-            crate::require_handle("TreeItem::from_raw", ptr),
+            unsafe { Handle::new("TreeItem::from_raw", ptr) },
             std::marker::PhantomData,
         )
     }
@@ -198,7 +197,22 @@ impl Header {
     }
 }
 
-impl_widget!(TableItem, IdExt);
+impl_widget!(@as TableItem, FXTableItem,);
+impl IdExt for TableItem {
+    fn app(&self) -> crate::App {
+        unsafe { crate::App::from_raw(FXTableItem_get_app(self.as_raw())) }
+    }
+    #[cfg(target_os = "windows")]
+    fn id(&self) -> *mut std::ffi::c_void {
+        self.as_raw();
+        std::ptr::null_mut()
+    }
+    #[cfg(target_os = "linux")]
+    fn id(&self) -> u64 {
+        self.as_raw();
+        0
+    }
+}
 impl TableItem {
     pub fn new(table: &Table, text: &str) -> Self {
         unsafe { Self::from_raw(FXTableItem_new(table.as_raw(), to_cstring(text).as_ptr())) }

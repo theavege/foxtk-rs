@@ -1,7 +1,5 @@
 use crate::prelude::*;
-use crate::{
-    FoxArgv, cstr_lossy, ctimer_callback, drop_callback_context, require_handle, to_cstring,
-};
+use crate::{FoxArgv, Handle, cstr_lossy, ctimer_callback, drop_callback_context, to_cstring};
 use foxtk_sys::*;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -66,7 +64,7 @@ impl Drop for Timeout<'_> {
 /// A second `App::new` panics. The handle is not `Send`: FOX runs on the UI
 /// thread. A worker sends through [`crate::prelude::ComponentSender`].
 pub struct App {
-    ptr: NonNull<FXApp>,
+    handle: Handle<FXApp>,
     argv: &'static FoxArgv,
     _not_send: crate::UiThread,
 }
@@ -78,10 +76,10 @@ impl ObjectExt for App {
             self.argv,
             PROCESS_ARGV.get().expect("process argv")
         ));
-        self.ptr.as_ptr()
+        self.handle.as_raw()
     }
     unsafe fn from_raw(obj: *mut Self::T) -> Self {
-        let ptr = require_handle("App::from_raw", obj);
+        let handle = unsafe { Handle::new("App::from_raw", obj) };
         let argv = PROCESS_ARGV.get().unwrap_or_else(|| {
             panic!("App::from_raw: process argv is not installed; call App::new first")
         });
@@ -105,9 +103,10 @@ impl App {
         let argc = args.argc();
         let argv = args.argv();
         let raw = unsafe { FXApp_new(name.as_ptr(), vendor.as_ptr(), argc, argv) };
-        let Some(ptr) = NonNull::new(raw) else {
+        if raw.is_null() {
             panic!("FXApp_new returned a null application");
-        };
+        }
+        let handle = unsafe { Handle::new("App::new", raw) };
         claim.commit();
         PROCESS_ARGV
             .set(args)
@@ -229,7 +228,22 @@ impl App {
     }
 }
 
-impl_widget!(RecentFiles, IdExt);
+impl_widget!(@as RecentFiles, FXRecentFiles,);
+impl IdExt for RecentFiles {
+    fn app(&self) -> App {
+        unsafe { App::from_raw(FXRecentFiles_get_app(self.as_raw())) }
+    }
+    #[cfg(target_os = "windows")]
+    fn id(&self) -> *mut c_void {
+        self.as_raw();
+        std::ptr::null_mut()
+    }
+    #[cfg(target_os = "linux")]
+    fn id(&self) -> u64 {
+        self.as_raw();
+        0
+    }
+}
 impl RecentFiles {
     pub fn new(app: &App) -> Self {
         unsafe { Self::from_raw(FXRecentFiles_new(app.as_raw())) }
