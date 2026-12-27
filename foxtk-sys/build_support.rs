@@ -25,6 +25,28 @@ pub fn fox_source_dir(extract_dir: &Path, distribution: &str) -> Result<PathBuf,
     .into())
 }
 
+/// Returns whether a CMake cache was configured against the expected FOX tree.
+/// CMake writes Windows paths with forward slashes, so compare normalized text.
+pub fn cmake_cache_is_reusable(cache: &str, expected_fox_path: &Path, generator: &str) -> bool {
+    let expected = expected_fox_path.to_string_lossy().replace('\\', "/");
+    let mut fox_path_matches = false;
+    let mut generator_matches = false;
+    for line in cache.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.starts_with("FOX_PATH:") {
+            fox_path_matches = value
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .eq_ignore_ascii_case(expected.trim_end_matches('/'));
+        } else if key == "CMAKE_GENERATOR:INTERNAL" {
+            generator_matches = value == generator;
+        }
+    }
+    fox_path_matches && generator_matches
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut hex = String::with_capacity(bytes.len() * 2);

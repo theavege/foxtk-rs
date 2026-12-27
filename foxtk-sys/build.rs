@@ -124,9 +124,18 @@ fn compile() -> Result<Vec<String>, Box<dyn Error>> {
 fn compile() -> Result<Vec<String>, Box<dyn Error>> {
     let out = std::env::var("OUT_DIR")?;
     let fox_path = fox_source_dir(Path::new(&out))?;
-    let cmake_cache = Path::new(&out).join("build/CMakeCache.txt");
-    if cmake_cache.exists() && !std::fs::read_to_string(&cmake_cache)?.contains("FOX_PATH:") {
-        std::fs::remove_file(&cmake_cache)?;
+    let build_dir = Path::new(&out).join("build");
+    let cmake_cache = build_dir.join("CMakeCache.txt");
+    if cmake_cache.exists()
+        && !build_support::cmake_cache_is_reusable(
+            &std::fs::read_to_string(&cmake_cache)?,
+            &fox_path,
+            "Ninja",
+        )
+    {
+        // A cache from another source tree is not safely reusable. Remove the
+        // complete generated directory so Ninja cannot retain stale rules.
+        std::fs::remove_dir_all(&build_dir)?;
     }
 
     cmake::Config::new("src")
@@ -137,9 +146,20 @@ fn compile() -> Result<Vec<String>, Box<dyn Error>> {
         .build();
     println!(
         "cargo:warning=foxtk-sys-cmake-build-dir={}",
-        Path::new(&out).join("build").display()
+        build_dir.display()
     );
-    println!("cargo:rerun-if-env-changed=FOXTK_CMAKE_CACHE_CHECK");
+    for variable in [
+        "FOXTK_CMAKE_CACHE_CHECK",
+        "CMAKE_TOOLCHAIN_FILE",
+        "CMAKE_PREFIX_PATH",
+        "CC",
+        "CXX",
+        "CFLAGS",
+        "CXXFLAGS",
+        "LIBCLANG_PATH",
+    ] {
+        println!("cargo:rerun-if-env-changed={variable}");
+    }
 
     println!("cargo:rustc-link-search=native={}/build", out);
     println!("cargo:rustc-link-lib=static={COMPILE}");
@@ -177,12 +197,12 @@ fn compile() -> Result<Vec<String>, Box<dyn Error>> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=src/registry.h");
+    println!("cargo:rerun-if-env-changed=LIBCLANG_PATH");
+    let out = std::env::var("OUT_DIR")?;
     bindgen::Builder::default()
         .header("src/foxtk.h")
         .clang_args(compile()?)
         .generate()?
-        .write_to_file(
-            std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("bindings.rs"),
-        )?;
+        .write_to_file(Path::new(&out).join("bindings.rs"))?;
     Ok(())
 }
