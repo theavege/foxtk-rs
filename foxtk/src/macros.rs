@@ -2,22 +2,27 @@ macro_rules! impl_widget {
     (@as $name:ident, $raw:ident, $($dep:ident),*) => {
         // No parent lifetime. Callbacks rebuild this with `from_raw`, and a
         // `Component` stores its view in a `'static` closure, so `Button<'parent>`
-        // cannot be named there. The generation is retained by aliases and
-        // fails closed if FOX destroys the native object.
-        pub struct $name($crate::Handle<$raw>);
+        // cannot be named there. Null panics here instead of becoming an empty
+        // handle that fails later in `as_raw`.
+        //
+        // The pointer is `NonNull`, which is `Send + Sync`. Workers do not touch
+        // FOX, so the handle is `!Send` the same way `ComponentMount` is.
+        // `ComponentSender` stays `Send`. The marker adds no lifetime.
+        pub struct $name {
+            ptr: std::ptr::NonNull<$raw>,
+            _not_send: $crate::UiThread,
+        }
 
         impl ObjectExt for $name {
             type T = $raw;
             fn as_raw(&self) -> *mut Self::T {
-                self.0.as_raw()
+                self.ptr.as_ptr()
             }
             unsafe fn from_raw(obj: *mut Self::T) -> Self {
-                Self(unsafe {
-                    $crate::Handle::new(
-                        concat!(stringify!($name), "::from_raw"),
-                        obj,
-                    )
-                })
+                Self {
+                    ptr: $crate::require_handle(concat!(stringify!($name), "::from_raw"), obj),
+                    _not_send: $crate::UiThread::new(),
+                }
             }
         }
 

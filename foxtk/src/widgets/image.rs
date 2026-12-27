@@ -5,7 +5,7 @@ use foxtk_sys::*;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
-impl_widget!(BitmapFrame, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(BitmapFrame, IdExt, DrawableExt, WindowExt, FrameExt);
 impl BitmapFrame {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXBitmapFrame_new(parent.as_raw() as *mut FXComposite)) }
@@ -24,14 +24,14 @@ impl BitmapFrame {
     }
 }
 
-impl_widget!(BitmapView, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(BitmapView, IdExt, DrawableExt, WindowExt);
 impl BitmapView {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXBitmapView_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(ImageFrame, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ImageFrame, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ImageFrame {
     pub fn new(parent: &impl CompositeExt, img: &Image) -> Self {
         unsafe {
@@ -62,7 +62,7 @@ impl Image {
     }
 }
 
-impl_widget!(ImageView, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ImageView, IdExt, DrawableExt, WindowExt);
 impl ImageView {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXImageView_new(parent.as_raw() as *mut FXComposite)) }
@@ -102,13 +102,14 @@ impl Icon {
 /// it with the drawable. Drop calls `FXDCWindow_free`, the same ownership as
 /// [`crate::Timeout`]: the borrow names the drawable being painted, and Rust
 /// releases what the bridge allocated. [`Self::finish`] ends the context early.
-/// If the drawable has already been destroyed, release skips the native
-/// destructor rather than touching deleted drawable state.
+/// The lifetime is `PhantomData<&()>`, which is `Send`; the marker is what
+/// keeps this handle on the UI thread.
 #[must_use = "dropping the device context ends the FOX drawing session"]
 pub struct DCWindow<'drawable> {
     handle: Option<NonNull<FXDCWindow>>,
     drawable: Handle<FXDrawable>,
     _drawable: PhantomData<&'drawable ()>,
+    _not_send: crate::UiThread,
 }
 
 impl<'drawable> DCWindow<'drawable> {
@@ -127,6 +128,7 @@ impl<'drawable> DCWindow<'drawable> {
             handle: Some(handle),
             drawable: drawable_handle,
             _drawable: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
     fn as_raw(&self) -> *mut FXDCWindow {
@@ -192,6 +194,7 @@ pub struct DCPrint<'app> {
     handle: Option<NonNull<FXDCPrint>>,
     app: Handle<FXApp>,
     _app: PhantomData<&'app App>,
+    _not_send: crate::UiThread,
 }
 
 impl<'app> DCPrint<'app> {
@@ -205,6 +208,7 @@ impl<'app> DCPrint<'app> {
             handle: Some(handle),
             app: app_handle,
             _app: PhantomData,
+            _not_send: crate::UiThread::new(),
         }
     }
     fn release(&mut self) {

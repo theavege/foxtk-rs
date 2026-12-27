@@ -279,7 +279,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out = std::env::var("OUT_DIR")?;
     bindgen::Builder::default()
         .header("src/foxtk.h")
-        .clang_args(compile()?)
+        .clang_args(native_build::compile()?)
         .generate()?
         .write_to_file(Path::new(&out).join("bindings.rs"))?;
     Ok(())

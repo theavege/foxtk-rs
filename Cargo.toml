@@ -6,9 +6,6 @@ members = [
     "foxtk",
 ]
 
-[profile.release]
-lto = true
-strip = true
-panic = "abort"
-opt-level = "z"
-codegen-units = 1
+# This workspace contains reusable crates. Applications and examples should
+# choose their own release profile rather than relying on workspace-wide
+# application-oriented settings.

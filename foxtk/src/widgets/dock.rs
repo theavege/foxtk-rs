@@ -5,9 +5,9 @@ use foxtk_sys::*;
 impl_widget!(
     DockBar,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
+    PackerExt,
     CompositeExt
 );
 impl DockBar {
@@ -19,9 +19,9 @@ impl DockBar {
 impl_widget!(
     DockSite,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
+    PackerExt,
     CompositeExt
 );
 impl DockSite {
@@ -30,7 +30,7 @@ impl DockSite {
     }
 }
 
-impl_widget!(DockTitle, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(DockTitle, IdExt, DrawableExt, WindowExt, FrameExt);
 impl DockTitle {
     pub fn new(bar: &DockBar, title: &str) -> Self {
         unsafe { Self::from_raw(FXDockTitle_new(bar.as_raw(), to_cstring(title).as_ptr())) }
@@ -52,9 +52,9 @@ impl DockTitle {
 impl_widget!(
     ToolBar,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
+    PackerExt,
     CompositeExt
 );
 impl ToolBar {
@@ -63,28 +63,21 @@ impl ToolBar {
     }
 }
 
-impl_widget!(ToolBarGrip, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ToolBarGrip, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ToolBarGrip {
     pub fn new(toolbar: &ToolBar) -> Self {
         unsafe { Self::from_raw(FXToolBarGrip_new(toolbar.as_raw())) }
     }
 }
 
-impl_widget!(ToolBarTab, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ToolBarTab, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ToolBarTab {
     pub fn new(toolbar: &ToolBar) -> Self {
         unsafe { Self::from_raw(FXToolBarTab_new(toolbar.as_raw())) }
     }
 }
 
-impl_widget!(
-    ToolBarShell,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    TopWindowExt
-);
+impl_widget!(ToolBarShell, IdExt, DrawableExt, WindowExt, TopWindowExt);
 impl ToolBarShell {
     pub fn new(owner: &impl WindowExt) -> Self {
         unsafe { Self::from_raw(FXToolBarShell_new(owner.as_raw() as *mut FXWindow)) }

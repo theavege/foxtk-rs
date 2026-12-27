@@ -1,21 +1,21 @@
 use crate::prelude::*;
 use foxtk_sys::*;
 
-impl_widget!(Knob, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Knob, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Knob {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXKnob_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(Dial, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Dial, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Dial {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXDial_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(Slider, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Slider, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Slider {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXSlider_new(parent.as_raw() as *mut FXComposite)) }
@@ -27,11 +27,10 @@ impl Slider {
 impl_widget!(
     Spinner,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl Spinner {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -43,21 +42,28 @@ impl Spinner {
     }
 }
 
-impl_widget!(RealSlider, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(RealSlider, IdExt, DrawableExt, WindowExt, FrameExt);
 impl RealSlider {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXRealSlider_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(RealSpinner, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(
+    RealSpinner,
+    IdExt,
+    DrawableExt,
+    WindowExt,
+    PackerExt,
+    CompositeExt
+);
 impl RealSpinner {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXRealSpinner_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(Ruler, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Ruler, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Ruler {
     pub fn new(parent: &impl CompositeExt, orientation: u32) -> Self {
         unsafe {

@@ -2,29 +2,28 @@ use crate::prelude::*;
 use crate::to_cstring;
 use foxtk_sys::*;
 
-impl_widget!(ColorSelector, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(
+    ColorSelector,
+    IdExt,
+    DrawableExt,
+    WindowExt,
+    PackerExt,
+    CompositeExt
+);
 impl ColorSelector {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXColorSelector_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(ColorBar, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ColorBar, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ColorBar {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXColorBar_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(
-    ColorList,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt,
-    PackerExt
-);
+impl_widget!(ColorList, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl ColorList {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXColorList_new(parent.as_raw() as *mut FXComposite)) }
@@ -52,14 +51,14 @@ impl ColorList {
     }
 }
 
-impl_widget!(ColorRing, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ColorRing, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ColorRing {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXColorRing_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(ColorWell, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ColorWell, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ColorWell {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXColorWell_new(parent.as_raw() as *mut FXComposite)) }
@@ -72,14 +71,14 @@ impl ColorWell {
     }
 }
 
-impl_widget!(ColorWheel, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ColorWheel, IdExt, DrawableExt, WindowExt, FrameExt);
 impl ColorWheel {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXColorWheel_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(GradientBar, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(GradientBar, IdExt, DrawableExt, WindowExt, FrameExt);
 impl GradientBar {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXGradientBar_new(parent.as_raw() as *mut FXComposite)) }
