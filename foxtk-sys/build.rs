@@ -176,6 +176,7 @@ fn compile() -> Result<Vec<String>, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    println!("cargo:rerun-if-changed=src/registry.h");
     bindgen::Builder::default()
         .header("src/foxtk.h")
         .clang_args(compile()?)

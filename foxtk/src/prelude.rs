@@ -136,10 +136,12 @@ pub trait ObjectExt: Sized {
     /// Construct a wrapper around a native pointer.
     ///
     /// # Safety
-    /// `ptr` must be a non-null live pointer to the native type represented by
-    /// `Self` and must remain valid for every use of the returned wrapper.
-    /// Null does not construct a handle; this function panics instead of
-    /// returning a value whose later use fails with `"Empty Button!"`.
+    /// `ptr` must identify a live object of the native type represented by
+    /// `Self` when this function is called. The returned handle is
+    /// generation-checked: if FOX destroys a tracked object later, subsequent
+    /// uses panic instead of calling into deleted native memory. Objects
+    /// outside the bridge's ownership tracking still require the caller to
+    /// preserve them. Null does not construct a handle.
     ///
     /// Parent-owned widgets do not borrow the parent. Callbacks rebuild them
     /// here, and a [`Component`] stores its view inside a `'static` dispatch
@@ -288,7 +290,10 @@ pub trait WindowExt: DrawableExt {
             FXWindow_set_shell_title(self.as_raw() as *mut FXWindow, to_cstring(title).as_ptr());
         }
     }
-    /// Closes the shell without asking [`on_close_if`] again.
+    /// Closes the shell without asking [`WindowExt::on_close_if`] again. A request made
+    /// from a FOX callback is deferred to an idle chore so native callback
+    /// dispatch can finish; other requests close immediately. Handles into the
+    /// destroyed subtree become stale when the native destruction occurs.
     fn close_shell(&self) {
         unsafe { FXWindow_close_shell(self.as_raw() as *mut FXWindow) }
     }

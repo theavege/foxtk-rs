@@ -1,3 +1,4 @@
+use crate::Handle;
 use crate::app::App;
 use crate::prelude::*;
 use foxtk_sys::*;
@@ -101,24 +102,35 @@ impl Icon {
 /// it with the drawable. Drop calls `FXDCWindow_free`, the same ownership as
 /// [`crate::Timeout`]: the borrow names the drawable being painted, and Rust
 /// releases what the bridge allocated. [`Self::finish`] ends the context early.
+/// If the drawable has already been destroyed, release skips the native
+/// destructor rather than touching deleted drawable state.
 #[must_use = "dropping the device context ends the FOX drawing session"]
 pub struct DCWindow<'drawable> {
     handle: Option<NonNull<FXDCWindow>>,
+    drawable: Handle<FXDrawable>,
     _drawable: PhantomData<&'drawable ()>,
 }
 
 impl<'drawable> DCWindow<'drawable> {
     pub fn new(drawable: &'drawable impl DrawableExt) -> Self {
-        let ptr = unsafe { FXDCWindow_new(drawable.as_raw() as *mut FXDrawable) };
+        let drawable_handle = unsafe {
+            Handle::new(
+                "DCWindow::new drawable",
+                drawable.as_raw() as *mut FXDrawable,
+            )
+        };
+        let ptr = unsafe { FXDCWindow_new(drawable_handle.as_raw()) };
         let Some(handle) = NonNull::new(ptr) else {
             panic!("FXDCWindow_new returned null");
         };
         DCWindow {
             handle: Some(handle),
+            drawable: drawable_handle,
             _drawable: PhantomData,
         }
     }
     fn as_raw(&self) -> *mut FXDCWindow {
+        self.drawable.as_raw();
         self.handle.expect("DCWindow was already finished").as_ptr()
     }
     pub fn set_foreground(&self, color: Color) {
@@ -143,7 +155,9 @@ impl<'drawable> DCWindow<'drawable> {
     }
     fn release(&mut self) {
         if let Some(handle) = self.handle.take() {
-            unsafe { FXDCWindow_free(handle.as_ptr()) }
+            if self.drawable.is_alive() {
+                unsafe { FXDCWindow_free(handle.as_ptr()) }
+            }
         }
     }
 }
@@ -171,27 +185,33 @@ impl Cursor {
 /// Printer device context allocated by the bridge.
 ///
 /// Not a child of `app`. Drop calls `FXDCPrint_free`. The borrow keeps the
-/// context from outliving the application that created it.
+/// context from outliving the application that created it. If the application
+/// is already gone, release skips the native destructor.
 #[must_use = "dropping the print context frees the FOX device context"]
 pub struct DCPrint<'app> {
     handle: Option<NonNull<FXDCPrint>>,
+    app: Handle<FXApp>,
     _app: PhantomData<&'app App>,
 }
 
 impl<'app> DCPrint<'app> {
     pub fn new(app: &'app App) -> Self {
-        let ptr = unsafe { FXDCPrint_new(app.as_raw()) };
+        let app_handle = unsafe { Handle::new("DCPrint::new app", app.as_raw()) };
+        let ptr = unsafe { FXDCPrint_new(app_handle.as_raw()) };
         let Some(handle) = NonNull::new(ptr) else {
             panic!("FXDCPrint_new returned null");
         };
         DCPrint {
             handle: Some(handle),
+            app: app_handle,
             _app: PhantomData,
         }
     }
     fn release(&mut self) {
         if let Some(handle) = self.handle.take() {
-            unsafe { FXDCPrint_free(handle.as_ptr()) }
+            if self.app.is_alive() {
+                unsafe { FXDCPrint_free(handle.as_ptr()) }
+            }
         }
     }
 }
