@@ -204,14 +204,14 @@ If ($args.count -gt 0) {
         }
         'build' {
             Initialize-VsBuildTools
-            & cargo clippy --quiet --examples --features=game | Out-Log
+            & cargo clippy --locked --release --quiet --examples --features=game | Out-Log
             If ($LastExitCode -ne 0) {
                 'clippy failed, skipping build' | Write-Err
                 Exit($LastExitCode)
             }
             $previousCacheCheck = $env:FOXTK_CMAKE_CACHE_CHECK
             $env:FOXTK_CMAKE_CACHE_CHECK = [guid]::NewGuid().ToString()
-            $buildOutput = & cargo build --release --examples --features=game --verbose 2>&1
+            $buildOutput = & cargo build --locked --release --examples --features=game --verbose 2>&1
             $buildStatus = $LASTEXITCODE
             if ($null -eq $previousCacheCheck) {
                 Remove-Item Env:FOXTK_CMAKE_CACHE_CHECK -ErrorAction SilentlyContinue
@@ -254,7 +254,7 @@ If ($args.count -gt 0) {
                     [System.Text.UTF8Encoding]::new($false)
                 )
             }
-            & cargo doc --no-deps | Out-Log
+            & cargo doc --locked --release --no-deps | Out-Log
             If ($LastExitCode -ne 0) {
                 'documentation build failed' | Write-Err
                 Exit($LastExitCode)

@@ -68,11 +68,10 @@ foxtk = { git = "https://github.com/theavege/foxtk-rs", branch = "alpha/9" }
   the build also needs CMake, Ninja, a C++ compiler, and libclang for bindgen.
   On Debian or Ubuntu:
   `sudo apt install build-essential clang libclang-dev cmake ninja-build pkg-config libx11-dev libxext-dev libxft-dev libxrender-dev libfontconfig1-dev libfreetype-dev libjpeg-dev libpng-dev libtiff-dev xvfb`.
-  The maintenance script's standalone C++ smoke check also uses `fox-config`,
-  so that script additionally needs the FOX development package.
-  The CI setup script also installs `shellcheck` and `shfmt`:
-  `.github/workflows/make.sh setup`. `--features nobuild` links the installed
-  shared FOX library instead of building one. `nobuild` is Linux-only.
+  `--features nobuild` links the installed shared FOX library instead of
+  building one, so CI installs the FOX development package for that Clippy
+  configuration. `nobuild` is Linux-only. The CI setup script also installs
+  `shellcheck` and `shfmt`: `.github/workflows/make.sh setup`.
 - **Windows:** install Visual Studio Build Tools with the C++ workload. The
   CMake component supplies Ninja, and the LLVM/Clang component supplies
   libclang. The build script fetches FOX 1.6.59 over HTTPS, verifies its

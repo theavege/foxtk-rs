@@ -4,18 +4,18 @@ function _setup
 (
     if [[ -f '/etc/os-release' ]]; then
         source '/etc/os-release'
-        if ! command -v ninja || ! command -v cmake || ! command -v pkg-config || ! command -v clang++ || ! command -v shellcheck || ! command -v shfmt; then
+        if ! command -v ninja || ! command -v cmake || ! command -v pkg-config || ! command -v fox-config || ! command -v clang++ || ! command -v shellcheck || ! command -v shfmt; then
             case ${ID:?} in
                 debian | ubuntu)
                     sudo apt-get update
                     sudo apt-get install -y shfmt shellcheck ninja-build cmake pkg-config clang libclang-dev build-essential \
                         libx11-dev libxext-dev libxft-dev libxrender-dev libfontconfig1-dev libfreetype-dev \
-                        libjpeg-dev libpng-dev libtiff-dev libxi-dev libxcursor-dev xvfb
+                        libjpeg-dev libpng-dev libtiff-dev libxi-dev libxcursor-dev libfox-1.6-dev xvfb
                     ;;
                 fedora | alma)
                     sudo dnf install -y shfmt ShellCheck ninja-build cmake pkgconf-pkg-config clang llvm-devel gcc-c++ \
                         libX11-devel libXext-devel libXft-devel libXrender-devel fontconfig-devel freetype-devel \
-                        libjpeg-turbo-devel libpng-devel libtiff-devel libXi-devel libXcursor-devel xorg-x11-server-Xvfb
+                        libjpeg-turbo-devel libpng-devel libtiff-devel libXi-devel libXcursor-devel fox-devel xorg-x11-server-Xvfb
                     ;;
             esac 1>/dev/null
         fi
@@ -33,12 +33,11 @@ function _rust
     fi
     # Release, not dev: dev would compile FOX a second time. These tests do not
     # open a display. The runtime test stays under xvfb in the workflow.
-    "${cmd}" test -p foxtk --lib --release
+    "${cmd}" test --locked -p foxtk --lib --release
     "${cmd}" fmt --check --all
-    "${cmd}" check --examples "${features}"
-    "${cmd}" build --examples "${features}" --release
-    "${cmd}" clippy --examples "${features}" --quiet
-    "${cmd}" doc --no-deps
+    "${cmd}" build --locked --examples "${features}" --release
+    "${cmd}" clippy --locked --release --examples "${features}" --quiet
+    "${cmd}" doc --locked --release --no-deps
 )
 
 set -xeuo pipefail
