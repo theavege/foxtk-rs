@@ -84,7 +84,7 @@ impl ObjectExt for App {
             panic!("App::from_raw: process argv is not installed; call App::new first")
         });
         Self {
-            ptr,
+            handle,
             argv,
             _not_send: crate::UiThread::new(),
         }
@@ -113,7 +113,7 @@ impl App {
             .expect("process argv is installed with the single FXApp");
         let argv = PROCESS_ARGV.get().expect("process argv was just installed");
         Self {
-            ptr,
+            handle,
             argv,
             _not_send: crate::UiThread::new(),
         }
