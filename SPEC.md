@@ -89,7 +89,7 @@ That fallback is what the unwind panic strategy does. It is what `cargo test` an
 - `State` is the model and starts with `Default`.
 - `new` constructs the component and its widgets and receives a typed `Sender<Event>`.
 - `handle` processes an event and may mutate the model, returning `Unchanged`, `Changed`, or `Stop`.
-- `update` refreshes the view from the model when at least one drained event reports `Changed`.
+- `update` refreshes the view from the model when at least one drained event reports `Changed`. A dispatch handles at most 64 events before yielding to FOX and scheduling remaining work for a later chore, so a busy sender cannot hold the UI loop indefinitely.
 
 `mount` owns the receiver, component instance, model, dispatch closure, FOX chore, worker wake input, and scheduler state. Its returned `ComponentMount` must remain alive while mounted; dropping it deactivates dispatch and removes both registered FOX sources. Nested component mounts must likewise be retained. The scheduler stores the `FXApp`, chore, and wakeup pointers as `NonNull`. A `usize` would strip pointer provenance. Each pointer is recorded only after FOX returns a non-null allocation, and it is used only while the scheduler is active.
 

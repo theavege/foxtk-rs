@@ -84,9 +84,14 @@ Cross-compilation is not supported. The native compiler target must match the
 Rust host target.
 
 Build the library and examples with `cargo build -p foxtk --examples`. The
-cargo examples on this branch are `stateless`, `advanced`, `fox-calculator`,
-`fox-adie`, and `fox-scribble`. `stateless` is the minimal `App` and
-`MainWindow`. `advanced` is the component showcase (the 7GUIs-style panels).
+cargo examples on this branch include `stateless`, `advanced`,
+`todo-persistence`, `file-browser`, `fox-calculator`, `fox-adie`, and
+`fox-scribble`.
+`stateless` is the minimal `App` and `MainWindow`. `advanced` is the component
+showcase (the 7GUIs-style panels).
+`todo-persistence` demonstrates CRUD operations and storing application state
+in the FOX registry. `file-browser` demonstrates filesystem listing, selection,
+and directory dialogs using `Component`.
 `fox-calculator` and `fox-adie` are compact Rust programs inspired by FOX
 Calculator and Adie: arithmetic, file open/save, and `Component`, not full
 feature parity with those FOX applications.
@@ -94,6 +99,8 @@ feature parity with those FOX applications.
 ```text
 cargo run -p foxtk --example stateless
 cargo run -p foxtk --example advanced
+cargo run -p foxtk --example todo-persistence
+cargo run -p foxtk --example file-browser
 cargo run -p foxtk --example fox-calculator
 cargo run -p foxtk --example fox-adie
 cargo run -p foxtk --example fox-scribble

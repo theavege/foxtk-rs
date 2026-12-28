@@ -228,6 +228,21 @@ pub enum ComponentOutcome {
 
 type ComponentDispatchSlot = Rc<RefCell<Option<Box<dyn FnMut()>>>>;
 
+// Keep a continuously producing component from monopolizing FOX's UI loop.
+// The remaining messages are picked up by a chore on the next loop turn.
+const MAX_EVENTS_PER_DISPATCH: usize = 64;
+
+fn schedule_component_chore(scheduler: &Arc<Mutex<ComponentScheduler>>) {
+    let mut scheduler = scheduler.lock().unwrap();
+    if !scheduler.active || scheduler.scheduled {
+        return;
+    }
+    scheduler.scheduled = true;
+    unsafe {
+        FXApp_schedule_chore(scheduler.app.as_ptr(), scheduler.chore.as_ptr());
+    }
+}
+
 pub trait Component: Sized + 'static {
     type Event: 'static;
     type State: Default + 'static;
@@ -303,7 +318,12 @@ pub trait Component: Sized + 'static {
         view.update(&model);
         *dispatch_slot.borrow_mut() = Some(Box::new(move || {
             let mut changed = false;
-            while let Ok(msg) = receiver.try_recv() {
+            let mut processed = 0;
+            while processed < MAX_EVENTS_PER_DISPATCH {
+                let Ok(msg) = receiver.try_recv() else {
+                    break;
+                };
+                processed += 1;
                 match Self::handle(msg, &mut model, sender.clone()) {
                     ComponentOutcome::Unchanged => {}
                     ComponentOutcome::Changed => changed = true,
@@ -315,6 +335,9 @@ pub trait Component: Sized + 'static {
             }
             if changed {
                 view.update(&model);
+            }
+            if processed == MAX_EVENTS_PER_DISPATCH {
+                schedule_component_chore(&scheduler);
             }
         }));
         mount
@@ -333,26 +356,33 @@ pub trait Component: Sized + 'static {
 /// Entry and dispatch scheduling are intentionally separate: callback entry
 /// updates scheduler state under the scheduler mutex, while the UI-thread
 /// dispatch slot performs component work. Modal re-entry may reach this
-/// function again; dispatch slot borrowing makes that re-entry a skip rather
-/// than an unsafe/re-entrant component handle.
+/// function again; dispatch slot borrowing defers that pass to another chore
+/// rather than re-entering the component handle.
 fn component_callback_context(
     dispatch_slot: ComponentDispatchSlot,
     scheduler: Weak<Mutex<ComponentScheduler>>,
     clear_scheduled: bool,
 ) -> *mut c_void {
     let callback: Box<dyn FnMut(crate::App) -> bool> = Box::new(move |_| {
-        if let Some(scheduler) = scheduler.upgrade() {
+        let Some(scheduler) = scheduler.upgrade() else {
+            return true;
+        };
+        {
             let mut scheduler = scheduler.lock().unwrap();
             if !scheduler.enter_callback(clear_scheduled) {
                 return true;
             }
         }
         // A modal loop inside handle() re-enters this callback. The outer
-        // dispatch is already draining the channel, so skip instead of panicking.
-        if let Ok(mut slot) = dispatch_slot.try_borrow_mut()
-            && let Some(dispatch) = slot.as_mut()
-        {
-            dispatch();
+        // dispatch is already draining the channel. Defer another pass so the
+        // re-entrant callback cannot consume the only wakeup for queued work.
+        match dispatch_slot.try_borrow_mut() {
+            Ok(mut slot) => {
+                if let Some(dispatch) = slot.as_mut() {
+                    dispatch();
+                }
+            }
+            Err(_) => schedule_component_chore(&scheduler),
         }
         true
     });
