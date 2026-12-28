@@ -12,8 +12,8 @@ mod macros;
 
 mod support;
 pub(crate) use support::{
-    FoxArgv, HEIGHT, UiThread, cmouse_callback, cstr_lossy, ctimer_callback, drop_callback_context,
-    require_handle, to_cstring,
+    FoxArgv, HEIGHT, Handle, UiThread, cmouse_callback, cstr_lossy, ctimer_callback,
+    drop_callback_context, to_cstring,
 };
 
 mod component;

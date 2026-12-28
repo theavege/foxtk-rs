@@ -5,22 +5,25 @@ macro_rules! impl_widget {
         // cannot be named there. Null panics here instead of becoming an empty
         // handle that fails later in `as_raw`.
         //
-        // The pointer is `NonNull`, which is `Send + Sync`. Workers do not touch
-        // FOX, so the handle is `!Send` the same way `ComponentMount` is.
-        // `ComponentSender` stays `Send`. The marker adds no lifetime.
+        // Every wrapper keeps the native generation returned by the bridge.
+        // `as_raw` checks that generation before any safe API method can call
+        // FOX, so destroying the native object makes this handle fail closed.
+        // The UI marker keeps handles `!Send`; `ComponentSender` stays `Send`.
         pub struct $name {
-            ptr: std::ptr::NonNull<$raw>,
+            handle: $crate::Handle<$raw>,
             _not_send: $crate::UiThread,
         }
 
         impl ObjectExt for $name {
             type T = $raw;
             fn as_raw(&self) -> *mut Self::T {
-                self.ptr.as_ptr()
+                self.handle.as_raw()
             }
             unsafe fn from_raw(obj: *mut Self::T) -> Self {
                 Self {
-                    ptr: $crate::require_handle(concat!(stringify!($name), "::from_raw"), obj),
+                    handle: unsafe {
+                        $crate::Handle::new(concat!(stringify!($name), "::from_raw"), obj)
+                    },
                     _not_send: $crate::UiThread::new(),
                 }
             }
