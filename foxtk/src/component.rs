@@ -22,6 +22,34 @@ use {
     },
 };
 
+/// Why an event could not be sent to a mounted component.
+pub enum ComponentSendError<E> {
+    /// The component has stopped or its receiver has been dropped.
+    Disconnected(E),
+    /// FOX rejected the cross-thread wakeup. The event was not enqueued.
+    WakeupFailed(E),
+}
+
+impl<E> std::fmt::Debug for ComponentSendError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disconnected(_) => formatter.write_str("Disconnected(..)"),
+            Self::WakeupFailed(_) => formatter.write_str("WakeupFailed(..)"),
+        }
+    }
+}
+
+impl<E> std::fmt::Display for ComponentSendError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disconnected(_) => formatter.write_str("component is no longer mounted"),
+            Self::WakeupFailed(_) => formatter.write_str("FOX failed to wake the UI thread"),
+        }
+    }
+}
+
+impl<E: std::fmt::Debug> std::error::Error for ComponentSendError<E> {}
+
 /// Sends component events from any thread.
 ///
 /// `Send`: a worker may own it. A worker send does not call FOX. The UI thread
@@ -41,16 +69,18 @@ impl<E> Clone for ComponentSender<E> {
 }
 
 impl<E> ComponentSender<E> {
-    pub fn send(&self, message: E) -> Result<(), mpsc::SendError<E>> {
+    pub fn send(&self, message: E) -> Result<(), ComponentSendError<E>> {
         let Some(scheduler) = self.scheduler.upgrade() else {
-            return Err(mpsc::SendError(message));
+            return Err(ComponentSendError::Disconnected(message));
         };
         let mut scheduler = scheduler.lock().unwrap();
         if !scheduler.active {
-            return Err(mpsc::SendError(message));
+            return Err(ComponentSendError::Disconnected(message));
         }
         if thread::current().id() == scheduler.ui_thread {
-            self.channel.send(message)?;
+            self.channel
+                .send(message)
+                .map_err(|error| ComponentSendError::Disconnected(error.0))?;
             if scheduler.scheduled {
                 return Ok(());
             }
@@ -61,17 +91,17 @@ impl<E> ComponentSender<E> {
             return Ok(());
         }
         if !scheduler.scheduled {
-            // Keep the channel send and wakeup under the scheduler lock so a
-            // callback cannot enter between wakeup and enqueue.
-            self.channel.send(message)?;
+            // The UI callback takes this lock before draining the channel, so
+            // it cannot run until after the event has been enqueued below.
             let signaled = unsafe { FXWakeup_signal(scheduler.wakeup.as_ptr()) != 0 };
             if !signaled {
-                return Ok(());
+                return Err(ComponentSendError::WakeupFailed(message));
             }
             scheduler.scheduled = true;
-            return Ok(());
         }
-        self.channel.send(message)
+        self.channel
+            .send(message)
+            .map_err(|error| ComponentSendError::Disconnected(error.0))
     }
 }
 

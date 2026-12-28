@@ -1,4 +1,6 @@
-pub use super::component::{Component, ComponentMount, ComponentOutcome, ComponentSender, Sender};
+pub use super::component::{
+    Component, ComponentMount, ComponentOutcome, ComponentSendError, ComponentSender, Sender,
+};
 pub use super::enums::*;
 use {
     super::{cstr_lossy, to_cstring},

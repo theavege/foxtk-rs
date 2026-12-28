@@ -395,6 +395,15 @@ fn compile_unsupported_platform() -> Result<Vec<String>, Box<dyn Error>> {
 
 pub fn compile() -> Result<Vec<String>, Box<dyn Error>> {
     track_build_environment();
+    let host = std::env::var("HOST")?;
+    let target = std::env::var("TARGET")?;
+    if host != target {
+        return Err(format!(
+            "cross-compilation from {host} to {target} is not supported; build the native target or provide a dedicated cross toolchain"
+        )
+        .into());
+    }
+
     #[cfg(all(target_os = "linux", not(feature = "nobuild")))]
     return compile_linux_bundled();
 

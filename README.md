@@ -64,11 +64,12 @@ foxtk = { git = "https://github.com/theavege/foxtk-rs", branch = "alpha/9" }
 `foxtk` features are `nobuild` and `game`. Neither is default.
 
 - **Linux:** the default build downloads FOX 1.6.59, checks its SHA-256, and
-  compiles it. It still probes `pkg-config` for `fox`, so the FOX 1.6
-  development package has to be installed even though the library that gets
-  linked is the one just built. The build also needs CMake, Ninja, a C++
-  compiler, and libclang for bindgen. On Debian or Ubuntu:
-  `sudo apt install build-essential clang libclang-dev cmake ninja-build pkg-config libfox-1.6-dev xvfb`.
+  compiles it. `pkg-config` locates FOX's X11, font, and image dependencies;
+  the build also needs CMake, Ninja, a C++ compiler, and libclang for bindgen.
+  On Debian or Ubuntu:
+  `sudo apt install build-essential clang libclang-dev cmake ninja-build pkg-config libx11-dev libxext-dev libxft-dev libxrender-dev libfontconfig1-dev libfreetype-dev libjpeg-dev libpng-dev libtiff-dev xvfb`.
+  The maintenance script's standalone C++ smoke check also uses `fox-config`,
+  so that script additionally needs the FOX development package.
   The CI setup script also installs `shellcheck` and `shfmt`:
   `.github/workflows/make.sh setup`. `--features nobuild` links the installed
   shared FOX library instead of building one. `nobuild` is Linux-only.
@@ -79,6 +80,9 @@ foxtk = { git = "https://github.com/theavege/foxtk-rs", branch = "alpha/9" }
 - **macOS (experimental):** install FOX, CMake, Ninja, `pkgconf`, and LLVM
   with Homebrew (`brew install fox cmake ninja pkgconf llvm`). GUI examples
   also need XQuartz. macOS support will be considered once the CI build passes.
+
+Cross-compilation is not supported. The native compiler target must match the
+Rust host target.
 
 Build the library and examples with `cargo build -p foxtk --examples`. The
 cargo examples on this branch are `stateless`, `advanced`, `fox-calculator`,

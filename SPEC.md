@@ -97,7 +97,7 @@ Events sent on the UI thread schedule a FOX chore. A worker thread sends through
 
 ## 6. Build and platform contract
 
-The supported build targets declared by `foxtk-sys` are Linux, macOS, and Windows. The README currently describes Linux and Windows as supported and macOS as experimental pending CI validation. The default path builds a pinned FOX source release locally. Build prerequisites and platform caveats are documented in the root README and `.github/workflows` scripts.
+The supported build targets declared by `foxtk-sys` are Linux, macOS, and Windows. The README currently describes Linux and Windows as supported and macOS as experimental pending CI validation. The default path builds a pinned FOX source release locally. Cross-compilation is not supported; the host and target triples must match. Build prerequisites and platform caveats are documented in the root README and `.github/workflows` scripts.
 
 Linux-only `nobuild` mode requires installed FOX 1.6 headers, library, and `pkg-config` metadata. The default build requires a C++ toolchain, CMake, Ninja, network access to retrieve the FOX archive on a clean build, and libclang for bindgen. GUI runtime tests/examples require a display server.
 
