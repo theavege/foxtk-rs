@@ -76,6 +76,9 @@ impl PrintDialog {
             ))
         }
     }
+    pub fn execute(&self) -> bool {
+        unsafe { FXPrintDialog_execute(self.as_raw()) != 0 }
+    }
 }
 
 impl_widget!(ColorDialog, IdExt, DrawableExt, WindowExt, TopWindowExt);

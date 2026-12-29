@@ -201,6 +201,9 @@ pub trait WindowExt: DrawableExt {
             FXWindow_set_shell_title(self.as_raw() as *mut FXWindow, to_cstring(title).as_ptr());
         }
     }
+    fn set_shown(&self, shown: bool) {
+        unsafe { FXWindow_set_shown(self.as_raw() as *mut FXWindow, shown as u8) }
+    }
     /// Closes the shell without asking [`WindowExt::on_close_if`] again. A request made
     /// from a FOX callback is deferred to an idle chore so native callback
     /// dispatch can finish; other requests close immediately. Handles into the
@@ -461,6 +464,28 @@ pub trait CompositeExt: WindowExt {
 }
 
 pub trait PackerExt: CompositeExt {
+    /// Make the packer's children use a shared width.
+    fn set_uniform_width(&self, uniform: bool) {
+        unsafe {
+            FXPacker_set_uniform_width(self.as_raw() as *mut FXPacker, uniform as u8);
+        }
+    }
+    /// Give every child the same width when the packer lays them out.
+    fn with_uniform_width(self) -> Self {
+        self.set_uniform_width(true);
+        self
+    }
+    /// Make the packer's children use a shared height.
+    fn set_uniform_height(&self, uniform: bool) {
+        unsafe {
+            FXPacker_set_uniform_height(self.as_raw() as *mut FXPacker, uniform as u8);
+        }
+    }
+    /// Give every child the same height when the packer lays them out.
+    fn with_uniform_height(self) -> Self {
+        self.set_uniform_height(true);
+        self
+    }
     fn set_hspacing(&self, val: i32) {
         unsafe {
             FXPacker_set_hspacing(self.as_raw() as *mut FXPacker, val);

@@ -1319,6 +1319,16 @@ extern "C"
       shell->setTitle(title);
     }
   }
+  void FXWindow_set_shown(FXWindow* self, unsigned char shown)
+  {
+    if (self) {
+      if (shown) {
+        self->show();
+      } else {
+        self->hide();
+      }
+    }
+  }
   void FXWindow_grab(FXWindow* self)
   {
     if (self) {
@@ -1828,6 +1838,10 @@ extern "C"
   {
     return make_widget<FXPrintDialog, FXWindow>(owner, title);
   }
+  unsigned FXPrintDialog_execute(FXPrintDialog* self)
+  {
+    return self ? self->execute() : 0;
+  }
 
   //~ FXTriStateButton.h
   FXTriStateButton* FXTriStateButton_new(FXComposite* prt,
@@ -1857,7 +1871,47 @@ extern "C"
   }
   FXDirList* FXDirList_new(FXComposite* prt)
   {
-    return make_widget<FXDirList, FXComposite>(prt);
+    return make_widget<FXDirList, FXComposite>(
+        prt,
+        nullptr,
+        0,
+        TREELIST_SHOWS_LINES | TREELIST_SHOWS_BOXES | TREELIST_BROWSESELECT |
+            LAYOUT_FILL_X | LAYOUT_FILL_Y);
+  }
+  void FXDirList_set_directory(FXDirList* self, const char* path)
+  {
+    if (self && path) {
+      self->setDirectory(path);
+    }
+  }
+  const char* FXDirList_get_directory(const FXDirList* self)
+  {
+    return self ? string_result(self->getDirectory()) : "";
+  }
+  const char* FXDirList_get_current_path(const FXDirList* self)
+  {
+    if (!self || !self->getCurrentItem()) {
+      return "";
+    }
+    return string_result(self->getItemPathname(self->getCurrentItem()));
+  }
+  void FXDirList_set_pattern(FXDirList* self, const char* pattern)
+  {
+    if (self && pattern) {
+      self->setPattern(pattern);
+    }
+  }
+  void FXDirList_set_pattern_text(FXDirList* self, const char* pattern_text)
+  {
+    if (self && pattern_text) {
+      self->setPattern(FXFileSelector::patternFromText(pattern_text));
+    }
+  }
+  void FXDirList_toggle_hidden(FXDirList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXDirList::ID_TOGGLE_HIDDEN), nullptr);
+    }
   }
   FXDirSelector* FXDirSelector_new(FXComposite* prt)
   {
@@ -1903,7 +1957,116 @@ extern "C"
   }
   FXFileList* FXFileList_new(FXComposite* prt)
   {
-    return make_widget<FXFileList, FXComposite>(prt);
+    return make_widget<FXFileList, FXComposite>(
+        prt,
+        nullptr,
+        0,
+        ICONLIST_BIG_ICONS | ICONLIST_AUTOSIZE | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+  }
+  void FXFileList_set_directory(FXFileList* self, const char* path)
+  {
+    if (self && path) {
+      self->setDirectory(path);
+    }
+  }
+  const char* FXFileList_get_directory(const FXFileList* self)
+  {
+    return self ? string_result(self->getDirectory()) : "";
+  }
+  const char* FXFileList_get_current_file(const FXFileList* self)
+  {
+    return self ? string_result(self->getCurrentFile()) : "";
+  }
+  const char* FXFileList_get_item_pathname(const FXFileList* self, int index)
+  {
+    return self ? string_result(self->getItemPathname(index)) : "";
+  }
+  unsigned char FXFileList_is_item_directory(const FXFileList* self, int index)
+  {
+    return self && self->isItemDirectory(index);
+  }
+  int FXFileList_get_num_items(const FXFileList* self)
+  {
+    return self ? self->getNumItems() : 0;
+  }
+  void FXFileList_set_pattern(FXFileList* self, const char* pattern)
+  {
+    if (self && pattern) {
+      self->setPattern(pattern);
+    }
+  }
+  void FXFileList_set_pattern_text(FXFileList* self, const char* pattern_text)
+  {
+    if (self && pattern_text) {
+      self->setPattern(FXFileSelector::patternFromText(pattern_text));
+    }
+  }
+  void FXFileList_refresh(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_REFRESH), nullptr);
+    }
+  }
+  void FXFileList_set_view(FXFileList* self, int view)
+  {
+    if (!self) {
+      return;
+    }
+    FXSelector selector = FXFileList::ID_SHOW_BIG_ICONS;
+    if (view == 1) {
+      selector = FXFileList::ID_SHOW_MINI_ICONS;
+    } else if (view == 2) {
+      selector = FXFileList::ID_SHOW_DETAILS;
+    }
+    self->handle(self, FXSEL(SEL_COMMAND, selector), nullptr);
+  }
+  void FXFileList_set_sort(FXFileList* self, int sort, unsigned char reverse)
+  {
+    if (!self) {
+      return;
+    }
+    static const FXIconListSortFunc ascending[] = {
+        FXFileList::ascendingCase,
+        FXFileList::ascendingType,
+        FXFileList::ascendingSize,
+        FXFileList::ascendingTime,
+        FXFileList::ascendingUser,
+        FXFileList::ascendingGroup};
+    static const FXIconListSortFunc descending[] = {
+        FXFileList::descendingCase,
+        FXFileList::descendingType,
+        FXFileList::descendingSize,
+        FXFileList::descendingTime,
+        FXFileList::descendingUser,
+        FXFileList::descendingGroup};
+    if (sort < 0 || sort >= static_cast<int>(sizeof(ascending) / sizeof(ascending[0]))) {
+      sort = 0;
+    }
+    self->setSortFunc(reverse ? descending[sort] : ascending[sort]);
+  }
+  void FXFileList_select_all(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_SELECT_ALL), nullptr);
+    }
+  }
+  void FXFileList_deselect_all(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_DESELECT_ALL), nullptr);
+    }
+  }
+  void FXFileList_invert_selection(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_SELECT_INVERSE), nullptr);
+    }
+  }
+  void FXFileList_toggle_hidden(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_TOGGLE_HIDDEN), nullptr);
+    }
   }
 
   //~ FXFontDialog.h
@@ -2595,6 +2758,18 @@ extern "C"
   {
     return self ? self->getCursorColumn() : 0;
   }
+  void FXText_set_cursor_pos(FXText* self, int position)
+  {
+    if (self) {
+      self->setCursorPos(position);
+    }
+  }
+  void FXText_make_position_visible(FXText* self, int position)
+  {
+    if (self) {
+      self->makePositionVisible(position);
+    }
+  }
   unsigned char FXText_is_modified(const FXText* self)
   {
     return self && self->isModified();
@@ -2609,6 +2784,18 @@ extern "C"
   {
     if (self) {
       self->setTabColumns(columns);
+    }
+  }
+  void FXText_set_show_active(FXText* self, unsigned char show)
+  {
+    if (self) {
+      FXuint style = self->getTextStyle();
+      if (show) {
+        style |= TEXT_SHOWACTIVE;
+      } else {
+        style &= ~TEXT_SHOWACTIVE;
+      }
+      self->setTextStyle(style);
     }
   }
   unsigned FXText_get_style(const FXText* self)
@@ -2677,6 +2864,27 @@ extern "C"
   FXTextField* FXTextField_new(FXComposite* prt)
   {
     return make_widget<FXTextField, FXComposite>(prt, 8);
+  }
+  FXTextField* FXTextField_new_cursor(FXComposite* prt, FXText* text, unsigned char column)
+  {
+    return make_widget<FXTextField, FXComposite>(
+        prt,
+        7,
+        text,
+        column ? FXText::ID_CURSOR_COLUMN : FXText::ID_CURSOR_ROW,
+        TEXTFIELD_READONLY | FRAME_SUNKEN | JUSTIFY_RIGHT | LAYOUT_RIGHT | LAYOUT_CENTER_Y,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        1,
+        1);
+  }
+  void FXTextField_set_num_columns(FXTextField* self, int columns)
+  {
+    self->setNumColumns(columns);
   }
   void FXTextField_set_editable(FXTextField* self, unsigned char val)
   {
@@ -2925,6 +3133,24 @@ extern "C"
   void FXPacker_set_frame_style(FXPacker* self, unsigned style)
   {
     self->setFrameStyle(style);
+  }
+  void FXPacker_set_uniform_width(FXPacker* self, unsigned char uniform)
+  {
+    FXuint hints = self->getPackingHints();
+    if (uniform)
+      hints |= PACK_UNIFORM_WIDTH;
+    else
+      hints &= ~PACK_UNIFORM_WIDTH;
+    self->setPackingHints(hints);
+  }
+  void FXPacker_set_uniform_height(FXPacker* self, unsigned char uniform)
+  {
+    FXuint hints = self->getPackingHints();
+    if (uniform)
+      hints |= PACK_UNIFORM_HEIGHT;
+    else
+      hints &= ~PACK_UNIFORM_HEIGHT;
+    self->setPackingHints(hints);
   }
 
   //~ FXMatrix.h
@@ -3721,6 +3947,12 @@ extern "C"
     wgt->setMenu(pop);
     return wgt;
   }
+  void FXMenuButton_set_icon(FXMenuButton* self, FXIcon* icon)
+  {
+    if (self) {
+      self->setIcon(icon);
+    }
+  }
   void FXMenuButton_set_style(FXMenuButton* self, FXuint style)
   {
     self->setButtonStyle(style);
@@ -3801,6 +4033,12 @@ extern "C"
   {
     if (self) {
       self->setIcon(icon);
+    }
+  }
+  void FXMenuCommand_set_text(FXMenuCommand* self, const char* text)
+  {
+    if (self && text) {
+      self->setText(text);
     }
   }
   void FXMenuCommand_set_accel_text(FXMenuCommand* self, const char* text)

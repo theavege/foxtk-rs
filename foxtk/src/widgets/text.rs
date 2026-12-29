@@ -126,6 +126,12 @@ impl Text {
     pub fn cursor_column(&self) -> i32 {
         unsafe { FXText_cursor_column(self.as_raw()) }
     }
+    pub fn set_cursor_pos(&self, position: i32) {
+        unsafe { FXText_set_cursor_pos(self.as_raw(), position) }
+    }
+    pub fn make_position_visible(&self, position: i32) {
+        unsafe { FXText_make_position_visible(self.as_raw(), position) }
+    }
     pub fn is_modified(&self) -> bool {
         unsafe { FXText_is_modified(self.as_raw()) != 0 }
     }
@@ -134,6 +140,9 @@ impl Text {
     }
     pub fn set_tab_columns(&self, columns: i32) {
         unsafe { FXText_set_tab_columns(self.as_raw(), columns) }
+    }
+    pub fn set_show_active(&self, show: bool) {
+        unsafe { FXText_set_show_active(self.as_raw(), show as u8) }
     }
     pub fn style(&self) -> u32 {
         unsafe { FXText_get_style(self.as_raw()) }
@@ -188,6 +197,31 @@ impl TextField {
         unsafe { Self::from_raw(FXTextField_new(parent.as_raw() as *mut FXComposite)) }
             .with_selector(Selector::CHANGED)
             .with_layout(Layout::FillX)
+    }
+    pub fn cursor_field(parent: &impl CompositeExt, editor: &Text, column: bool) -> Self {
+        unsafe {
+            Self::from_raw(FXTextField_new_cursor(
+                parent.as_raw() as *mut FXComposite,
+                editor.as_raw(),
+                column as u8,
+            ))
+        }
+    }
+    /// Set the preferred visible column count.
+    pub fn set_num_columns(&self, columns: i32) {
+        unsafe { FXTextField_set_num_columns(self.as_raw(), columns) }
+    }
+    pub fn with_num_columns(self, columns: i32) -> Self {
+        self.set_num_columns(columns);
+        self
+    }
+    /// Set the text alignment inside the field.
+    pub fn set_justify(&self, justify: Justify) {
+        unsafe { FXTextField_set_justify(self.as_raw(), justify as u32) }
+    }
+    pub fn with_justify(self, justify: Justify) -> Self {
+        self.set_justify(justify);
+        self
     }
 }
 

@@ -103,7 +103,7 @@ enum Key {
 enum Event {
     Key(Key),
     Precision(i32),
-    Exponent,
+    Exponent(Exponent),
     Beep(bool),
     Saved(Saved),
     Colors(Colors),
@@ -227,7 +227,7 @@ impl Saved {
             },
             base: app.read_int("SETTINGS", "base", 10) as u32,
             angles: angle_from_registry(app.read_int("SETTINGS", "angles", 1)),
-            precision: app.read_int("SETTINGS", "precision", 16).clamp(0, 16) as usize,
+            precision: app.read_int("SETTINGS", "precision", 10).clamp(1, 30) as usize,
             exponent: exponent_from_registry(app.read_int("SETTINGS", "exponent", 2)),
             beep: app.read_int("SETTINGS", "beep", 1) != 0,
             recall: app.read_real("SETTINGS", "memory", 0.0),
@@ -278,7 +278,7 @@ impl Default for Model {
             digits: 1,
             base: 10,
             angles: Angle::Rad,
-            precision: 16,
+            precision: 10,
             exponent: Exponent::Maybe,
             beep: true,
             modifiers: 0,
@@ -522,7 +522,7 @@ impl Model {
     }
 
     fn set_precision(&mut self, precision: i32) {
-        self.precision = precision.clamp(0, 16) as usize;
+        self.precision = precision.clamp(1, 30) as usize;
         let value = self.getnum();
         self.set_display_value(value);
         self.modifiers = 0;
@@ -540,16 +540,12 @@ impl Model {
         self.y = saved.y;
         self.w = saved.w;
         self.h = saved.h;
-        self.precision = saved.precision.clamp(0, 16);
+        self.precision = saved.precision.clamp(1, 30);
         self.set_base(saved.base);
     }
 
-    fn cycle_exponent(&mut self) {
-        self.exponent = match self.exponent {
-            Exponent::Maybe => Exponent::Always,
-            Exponent::Always => Exponent::Never,
-            Exponent::Never => Exponent::Maybe,
-        };
+    fn set_exponent(&mut self, exponent: Exponent) {
+        self.exponent = exponent;
         let value = self.getnum();
         self.set_display_value(value);
         self.modifiers = 0;
@@ -937,7 +933,6 @@ fn trim_trailing_zeros(text: &str) -> String {
 
 struct Calculator {
     display: foxtk::TextField,
-    memory: foxtk::Label,
     bases: [foxtk::Button; 4],
     angles: [foxtk::Button; 3],
     inverse: foxtk::Button,
@@ -960,9 +955,6 @@ struct Calculator {
     exp: foxtk::Button,
     modulo: foxtk::Button,
     digits: [foxtk::Button; 16],
-    exponent_mode: foxtk::Button,
-    precision: foxtk::Spinner,
-    beep: foxtk::CheckButton,
     plus_min: foxtk::Button,
     shift_left: foxtk::Button,
     operators: [foxtk::Button; 14],
@@ -971,6 +963,7 @@ struct Calculator {
     clear_all: foxtk::Button,
     live_colors: Rc<RefCell<Colors>>,
     live_font: Rc<RefCell<(String, i32)>>,
+    live_settings: Rc<RefCell<(Exponent, usize, bool)>>,
     updates: Cell<u8>,
     placed: Cell<bool>,
 }
@@ -1100,7 +1093,7 @@ impl Component for Calculator {
         match event {
             Event::Key(key) => model.press(key),
             Event::Precision(precision) => model.set_precision(precision),
-            Event::Exponent => model.cycle_exponent(),
+            Event::Exponent(exponent) => model.set_exponent(exponent),
             Event::Beep(beep) => model.beep = beep,
             Event::Saved(saved) => model.restore(saved),
             Event::Colors(colors) => model.colors = colors,
@@ -1114,17 +1107,6 @@ impl Component for Calculator {
 
     fn update(&self, model: &Self::State) {
         self.display.update(&model.display);
-        let memory = if model.recall == 0.0 {
-            String::new()
-        } else {
-            format!(
-                "M {}",
-                format_decimal(model.recall, model.precision, model.exponent)
-            )
-        };
-        if self.memory.text().trim_start_matches('&') != memory {
-            self.memory.set_text(&memory);
-        }
         let decimal = model.decimal();
         let inv = model.modifiers & MOD_INV != 0;
         let hyp = model.modifiers & MOD_HYP != 0;
@@ -1165,19 +1147,7 @@ impl Component for Calculator {
         for (button, angle) in self.angles.iter().zip([Angle::Deg, Angle::Rad, Angle::Gra]) {
             engage(button, model.angles == angle);
         }
-        label(
-            &self.exponent_mode,
-            match model.exponent {
-                Exponent::Maybe => "exp: auto",
-                Exponent::Always => "exp: sci",
-                Exponent::Never => "exp: fix",
-            },
-            true,
-        );
-        self.precision.update(model.precision as i32);
-        if self.beep.check() != model.beep {
-            self.beep.set_check(model.beep);
-        }
+        *self.live_settings.borrow_mut() = (model.exponent, model.precision, model.beep);
         self.paint(model);
         self.place(model);
         self.persist(model);
@@ -1196,67 +1166,80 @@ impl Component for Calculator {
         parent.on_close(|window| write_geometry(&window.app(), &window));
         let live_colors = Rc::new(RefCell::new(Colors::default()));
         let live_font = Rc::new(RefCell::new((String::new(), 0)));
-        let root = foxtk::VerticalFrame::new(parent).with_spacing(4);
-        let header = foxtk::HorizontalFrame::new(&root);
-        let title = foxtk::Button::new(&header, "FOX Calculator").with_icon(&big);
+        let live_settings = Rc::new(RefCell::new((Exponent::Maybe, 10, true)));
+        let root = foxtk::VerticalFrame::new(parent)
+            .with_layout(Layout::Fill)
+            .with_frame(FrameStyle::None)
+            .with_pad(8)
+            .with_spacing(1);
+        let header = foxtk::HorizontalFrame::new(&root)
+            .with_frame(FrameStyle::None)
+            .with_pad(0)
+            .with_spacing(0);
+        let title = foxtk::Button::new(&header, "FOX Calculator")
+            .with_icon(&big)
+            .with_layout(Layout::FillY);
         title.set_text("FOX Calculator");
         title.with_callback({
             let sender = sender.clone();
             let live_colors = live_colors.clone();
             let live_font = live_font.clone();
+            let live_settings = live_settings.clone();
             let big = same_icon(&big);
             let palette = same_icon(&palette);
             let about = same_icon(&about);
             move |button| {
                 let colors = *live_colors.borrow();
                 let font = live_font.borrow().clone();
-                if let Some((colors, family, size)) =
-                    edit_preferences(&button, colors, font, &big, &palette, &about)
+                let settings = *live_settings.borrow();
+                if let Some((colors, family, size, exponent, precision, beep)) =
+                    edit_preferences(&button, colors, font, settings, &big, &palette, &about)
                 {
                     let _ = sender.send(Event::Colors(colors));
                     let _ = sender.send(Event::Font(family, size));
+                    let _ = sender.send(Event::Exponent(exponent));
+                    let _ = sender.send(Event::Precision(precision as i32));
+                    let _ = sender.send(Event::Beep(beep));
                 }
                 false
             }
         });
-        foxtk::Button::new(&header, "Help")
-            .with_icon(&question)
-            .with_callback(|button| {
-                show_help(&button);
-                false
-            });
+        let help = foxtk::Button::new(&header, "").with_icon(&question);
+        help.set_text("");
+        help.with_layout(Layout::FillY).with_callback(|button| {
+            show_help(&button);
+            false
+        });
         let display = foxtk::TextField::new(&header)
             .with_editable(false)
+            .with_num_columns(16)
+            .with_justify(Justify::Right)
             .with_layout(Layout::Fill);
-        let memory = foxtk::Label::new(&header, "").with_icon(&memory_icon);
-        let modes = foxtk::HorizontalFrame::new(&root);
-        let precision = foxtk::Spinner::new(&modes)
-            .with_range(0, 16)
-            .with_callback({
-                let sender = sender.clone();
-                move |spinner| {
-                    if spinner.has_focus() {
-                        let _ = sender.send(Event::Precision(spinner.value()));
-                    }
-                    false
-                }
-            });
-        let exponent_mode = key(&modes, "exp: auto", &sender, Event::Exponent);
-        let beep = foxtk::CheckButton::new(&modes, "Beep")
-            .with_check(true)
-            .with_callback({
-                let sender = sender.clone();
-                move |check| {
-                    let _ = sender.send(Event::Beep(check.check()));
-                    false
-                }
-            });
-        let units = foxtk::HorizontalFrame::new(&root);
+        let _memory = foxtk::Label::new(&root, "")
+            .with_icon(&memory_icon)
+            .with_layout(Layout::Right | Layout::FixHeight);
+        let units = foxtk::HorizontalFrame::new(&root)
+            .with_layout(Layout::FillX)
+            .with_frame(FrameStyle::None)
+            .with_pad(0)
+            .with_spacing(8);
+        let base_group = foxtk::HorizontalFrame::new(&units)
+            .with_layout(Layout::Fill)
+            .with_frame(FrameStyle::Sunken)
+            .with_pad(0)
+            .with_spacing(0)
+            .with_uniform_width();
+        let angle_group = foxtk::HorizontalFrame::new(&units)
+            .with_layout(Layout::Fill)
+            .with_frame(FrameStyle::Sunken)
+            .with_pad(0)
+            .with_spacing(0)
+            .with_uniform_width();
         let base_titles = ["Hex", "Dec", "Oct", "Bin"];
         let base_values = [16, 10, 8, 2];
         let bases = std::array::from_fn(|slot| {
             key(
-                &units,
+                &base_group,
                 base_titles[slot],
                 &sender,
                 Event::Key(Key::Base(base_values[slot])),
@@ -1266,14 +1249,23 @@ impl Component for Calculator {
         let angle_values = [Angle::Deg, Angle::Rad, Angle::Gra];
         let angles = std::array::from_fn(|slot| {
             key(
-                &units,
+                &angle_group,
                 angle_titles[slot],
                 &sender,
                 Event::Key(Key::Angle(angle_values[slot])),
             )
         });
-        let keypad = foxtk::HorizontalFrame::new(&root).with_height(0);
-        let functions = foxtk::Matrix::new(&keypad, 6);
+        let keypad = foxtk::HorizontalFrame::new(&root)
+            .with_layout(Layout::Fill)
+            .with_frame(FrameStyle::None)
+            .with_pad(4)
+            .with_spacing(0)
+            .with_uniform_width();
+        let functions = foxtk::Matrix::new(&keypad, 6)
+            .with_pad(8)
+            .with_spacing(1)
+            .with_uniform_width()
+            .with_uniform_height();
         let inverse = key(&functions, "inv", &sender, Event::Key(Key::Inverse));
         let plus_min = key(&functions, "+/-", &sender, Event::Key(Key::PlusMin));
         let recip = key(&functions, "1/x", &sender, Event::Key(Key::Recip));
@@ -1305,7 +1297,11 @@ impl Component for Calculator {
             ));
         }
 
-        let keys = foxtk::Matrix::new(&keypad, 5);
+        let keys = foxtk::Matrix::new(&keypad, 5)
+            .with_pad(1)
+            .with_spacing(2)
+            .with_uniform_width()
+            .with_uniform_height();
         let column = [
             (Key::MemRec, "MR"),
             (Key::Digit(7), "7"),
@@ -1380,7 +1376,6 @@ impl Component for Calculator {
         let _ = sender.send(Event::Saved(Saved::read(&parent.app())));
         Self {
             display,
-            memory,
             bases,
             angles,
             inverse,
@@ -1403,9 +1398,6 @@ impl Component for Calculator {
             exp,
             modulo,
             digits,
-            exponent_mode,
-            precision,
-            beep,
             plus_min,
             shift_left,
             operators,
@@ -1414,6 +1406,7 @@ impl Component for Calculator {
             clear_all,
             live_colors,
             live_font,
+            live_settings,
             updates: Cell::new(0),
             placed: Cell::new(false),
         }
@@ -1422,14 +1415,29 @@ impl Component for Calculator {
 
 fn show_help(owner: &impl WindowExt) {
     let dialog = foxtk::DialogBox::new(owner, "Calculator Help");
-    let body = foxtk::VerticalFrame::new(&dialog).with_layout(Layout::Fill);
-    let text = foxtk::Text::new(&body).with_editable(false);
+    let body = foxtk::VerticalFrame::new(&dialog)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None)
+        .with_pad(6)
+        .with_spacing(4);
+    let text_frame = foxtk::HorizontalFrame::new(&body)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::Sunken)
+        .with_pad(0);
+    let text = foxtk::Text::new(&text_frame)
+        .with_editable(false)
+        .with_layout(Layout::Fill);
     text.set_text(HELP);
-    let close = foxtk::HorizontalFrame::new(&body);
-    foxtk::Button::new(&close, "Close").with_callback(|button| {
-        button.accept_dialog();
-        false
-    });
+    let close = foxtk::HorizontalFrame::new(&body)
+        .with_layout(Layout::FillX)
+        .with_frame(FrameStyle::None)
+        .with_pad(0);
+    foxtk::Button::new(&close, "Close")
+        .with_layout(Layout::Right)
+        .with_callback(|button| {
+            button.accept_dialog();
+            false
+        });
     let (x, y, _, _) = owner.shell_geometry();
     dialog.position(x + 80, y + 80, 680, 520);
     dialog.execute_placed();
@@ -1463,9 +1471,10 @@ the memory. The value is kept in the registry.
 
 Preferences
 
-The title button opens preferences. Display font changes the readout. \
-Double-click a color well to edit that group. Position, size, colors, and \
-the memory are stored in the FOX registry and restored on the next start.
+The calculator icon opens preferences. Choose the display font, exponent \
+format, precision, and whether errors beep on the Calculator page. Double-click \
+a color well to edit a button group or the display. Position, size, colors, \
+font, and memory are stored in the FOX registry and restored on the next start.
 ";
 
 fn write_geometry(app: &foxtk::App, window: &impl WindowExt) {
@@ -1481,6 +1490,10 @@ fn write_geometry(app: &foxtk::App, window: &impl WindowExt) {
 
 fn same_button(button: &foxtk::Button) -> foxtk::Button {
     unsafe { foxtk::Button::from_raw(button.as_raw()) }
+}
+
+fn same_check(button: &foxtk::CheckButton) -> foxtk::CheckButton {
+    unsafe { foxtk::CheckButton::from_raw(button.as_raw()) }
 }
 
 fn same_icon(icon: &foxtk::Icon) -> foxtk::Icon {
@@ -1538,28 +1551,41 @@ fn edit_preferences(
     owner: &impl WindowExt,
     colors: Colors,
     font: (String, i32),
+    initial: (Exponent, usize, bool),
     calculator_icon: &foxtk::Icon,
     palette_icon: &foxtk::Icon,
     about_icon: &foxtk::Icon,
-) -> Option<(Colors, String, i32)> {
+) -> Option<(Colors, String, i32, Exponent, usize, bool)> {
     let dialog = foxtk::DialogBox::new(owner, "Calculator Preferences");
-    let body = foxtk::VerticalFrame::new(&dialog).with_spacing(4);
-    let close_row = foxtk::HorizontalFrame::new(&body);
-    foxtk::Button::new(&close_row, "Close").with_callback(|button| {
-        button.accept_dialog();
-        false
-    });
-    foxtk::HorizontalSeparator::new(&body);
-    let pages = foxtk::HorizontalFrame::new(&body).with_height(0);
-    let side = foxtk::VerticalFrame::new(&pages);
+    let body = foxtk::VerticalFrame::new(&dialog)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None)
+        .with_pad(10)
+        .with_spacing(4);
+    let pages = foxtk::HorizontalFrame::new(&body)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None)
+        .with_pad(0)
+        .with_spacing(4);
+    let side = foxtk::VerticalFrame::new(&pages)
+        .with_layout(Layout::FillY)
+        .with_frame(FrameStyle::Sunken)
+        .with_pad(0)
+        .with_spacing(0)
+        .with_uniform_width()
+        .with_uniform_height();
     let switcher = foxtk::Switcher::new(&pages);
 
-    let settings = foxtk::VerticalFrame::new(&switcher);
-    foxtk::Label::new(&settings, "Calculator settings");
-    foxtk::HorizontalSeparator::new(&settings);
+    let settings_page = foxtk::VerticalFrame::new(&switcher)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None);
+    foxtk::Label::new(&settings_page, "Calculator settings");
+    foxtk::HorizontalSeparator::new(&settings_page);
+    let controls = foxtk::Matrix::new(&settings_page, 2).with_spacing(4);
+    foxtk::Label::new(&controls, "Display font:");
     let font_choice = Rc::new(RefCell::new(font));
     let chosen = font_choice.clone();
-    foxtk::Button::new(&settings, "Display font...").with_callback(move |button| {
+    foxtk::Button::new(&controls, "Set...").with_callback(move |button| {
         let dialog = foxtk::FontDialog::new(&button, "Change Display Font");
         let (family, size) = chosen.borrow().clone();
         if !family.is_empty() && size > 0 {
@@ -1570,30 +1596,100 @@ fn edit_preferences(
         }
         false
     });
+    foxtk::Label::new(&controls, "Always show exponent:");
+    let exponent = Rc::new(RefCell::new(initial.0));
+    let always = foxtk::CheckButton::new(&controls, "").with_check(initial.0 == Exponent::Always);
+    let never = foxtk::CheckButton::new(&controls, "").with_check(initial.0 == Exponent::Never);
+    let never_for_always = same_check(&never);
+    let always_for_never = same_check(&always);
+    let exponent_for_always = exponent.clone();
+    always.with_callback(move |button| {
+        if button.check() {
+            never_for_always.set_check(false);
+            *exponent_for_always.borrow_mut() = Exponent::Always;
+        } else {
+            *exponent_for_always.borrow_mut() = Exponent::Maybe;
+        }
+        false
+    });
+    foxtk::Label::new(&controls, "Never show exponent:");
+    let exponent_for_never = exponent.clone();
+    never.with_callback(move |button| {
+        if button.check() {
+            always_for_never.set_check(false);
+            *exponent_for_never.borrow_mut() = Exponent::Never;
+        } else {
+            *exponent_for_never.borrow_mut() = Exponent::Maybe;
+        }
+        false
+    });
+    foxtk::Label::new(&controls, "Precision:");
+    let precision = Rc::new(Cell::new(initial.1));
+    let spinner = foxtk::Spinner::new(&controls).with_range(1, 30);
+    spinner.set_value(initial.1 as i32);
+    let precision_for_spinner = precision.clone();
+    spinner.with_callback(move |spinner| {
+        precision_for_spinner.set(spinner.value().clamp(1, 30) as usize);
+        false
+    });
+    foxtk::Label::new(&controls, "Beep on error:");
+    let beep = Rc::new(Cell::new(initial.2));
+    foxtk::CheckButton::new(&controls, "")
+        .with_check(initial.2)
+        .with_callback({
+            let beep = beep.clone();
+            move |button| {
+                beep.set(button.check());
+                false
+            }
+        });
 
-    let colors_page = foxtk::VerticalFrame::new(&switcher);
+    let colors_page = foxtk::VerticalFrame::new(&switcher)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None);
     foxtk::Label::new(&colors_page, "Color settings");
     foxtk::HorizontalSeparator::new(&colors_page);
-    let wells = [
-        color_well(&colors_page, "Digits:", colors.digit),
-        color_well(&colors_page, "Hex digits:", colors.hex),
-        color_well(&colors_page, "Operators:", colors.operator),
-        color_well(&colors_page, "Functions:", colors.function),
-        color_well(&colors_page, "Memory:", colors.memory),
-        color_well(&colors_page, "Inverse:", colors.inverse),
-        color_well(&colors_page, "Hyperbolic:", colors.hyper),
-        color_well(&colors_page, "Clear:", colors.clear),
-        color_well(&colors_page, "Clear all:", colors.clear_all),
-        color_well(&colors_page, "Display:", colors.display),
-        color_well(&colors_page, "Display number:", colors.number),
-        color_well(&colors_page, "Number base:", colors.base),
-        color_well(&colors_page, "Angle mode:", colors.angle),
+    let color_columns = foxtk::HorizontalFrame::new(&colors_page)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None)
+        .with_pad(0)
+        .with_spacing(8);
+    let color_values = [
+        ("Digits:", colors.digit),
+        ("Hex digits:", colors.hex),
+        ("Operators:", colors.operator),
+        ("Functions:", colors.function),
+        ("Memory:", colors.memory),
+        ("Inverse:", colors.inverse),
+        ("Hyperbolic:", colors.hyper),
+        ("Clear:", colors.clear),
+        ("Clear all:", colors.clear_all),
+        ("Display:", colors.display),
+        ("Display number:", colors.number),
+        ("Number base:", colors.base),
+        ("Angle mode:", colors.angle),
     ];
+    let mut wells = Vec::with_capacity(color_values.len());
+    for column_values in color_values.chunks(5) {
+        let column = foxtk::VerticalFrame::new(&color_columns)
+            .with_layout(Layout::FillY)
+            .with_frame(FrameStyle::None)
+            .with_pad(0)
+            .with_spacing(2);
+        for (title, bits) in column_values {
+            wells.push(color_well(&column, title, *bits));
+        }
+    }
 
-    let about_page = foxtk::VerticalFrame::new(&switcher);
+    let about_page = foxtk::VerticalFrame::new(&switcher)
+        .with_layout(Layout::Fill)
+        .with_frame(FrameStyle::None);
     foxtk::Label::new(&about_page, "About FOX Calculator");
     foxtk::HorizontalSeparator::new(&about_page);
-    let about_row = foxtk::HorizontalFrame::new(&about_page);
+    let about_row = foxtk::HorizontalFrame::new(&about_page)
+        .with_frame(FrameStyle::None)
+        .with_pad(0)
+        .with_spacing(8);
     foxtk::Label::new(&about_row, "").with_icon(calculator_icon);
     foxtk::Label::new(
         &about_row,
@@ -1622,11 +1718,23 @@ fn edit_preferences(
             false
         });
 
+    foxtk::HorizontalSeparator::new(&body);
+    let close_row = foxtk::HorizontalFrame::new(&body)
+        .with_layout(Layout::FillX)
+        .with_frame(FrameStyle::None)
+        .with_pad(0);
+    foxtk::Button::new(&close_row, "Close")
+        .with_layout(Layout::Right)
+        .with_callback(|button| {
+            button.accept_dialog();
+            false
+        });
+
     if !dialog.execute() {
         return None;
     }
     let mut colors = colors;
-    let values = wells.each_ref().map(|well| well.rgba().bits());
+    let values: Vec<_> = wells.iter().map(|well| well.rgba().bits()).collect();
     colors.digit = values[0];
     colors.hex = values[1];
     colors.operator = values[2];
@@ -1641,11 +1749,22 @@ fn edit_preferences(
     colors.base = values[11];
     colors.angle = values[12];
     let (family, size) = font_choice.borrow().clone();
-    Some((colors, family, size))
+    Some((
+        colors,
+        family,
+        size,
+        *exponent.borrow(),
+        precision.get(),
+        beep.get(),
+    ))
 }
 
 fn color_well(parent: &impl CompositeExt, title: &str, bits: u32) -> foxtk::ColorWell {
-    let row = foxtk::HorizontalFrame::new(parent);
+    let row = foxtk::HorizontalFrame::new(parent)
+        .with_layout(Layout::FillX)
+        .with_frame(FrameStyle::None)
+        .with_pad(0)
+        .with_spacing(4);
     foxtk::Label::new(&row, title);
     let well = foxtk::ColorWell::new(&row);
     well.set_rgba(Color::from_bits(bits));
@@ -1698,7 +1817,7 @@ fn trig_label(name: &str, inv: bool, hyp: bool) -> String {
 }
 
 fn main() {
-    Calculator::run("Calculator", "", "FOX Calculator", 760, 480);
+    Calculator::run("Calculator", "", "FOX Calculator", 0, 0);
 }
 
 #[cfg(test)]

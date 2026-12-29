@@ -40,6 +40,13 @@ impl MenuButton {
         }
         .with_layout(Layout::FillX)
     }
+    pub fn set_icon(&self, icon: &super::Icon) {
+        unsafe { FXMenuButton_set_icon(self.as_raw(), icon.as_raw()) }
+    }
+    pub fn with_icon(self, icon: &super::Icon) -> Self {
+        self.set_icon(icon);
+        self
+    }
 }
 
 impl_widget!(MenuTitle, IdExt, DrawableExt, WindowExt);
@@ -92,6 +99,9 @@ impl MenuCommand {
     }
     pub fn set_icon(&self, icon: &super::Icon) {
         unsafe { FXMenuCommand_set_icon(self.as_raw(), icon.as_raw()) }
+    }
+    pub fn set_text(&self, text: &str) {
+        unsafe { FXMenuCommand_set_text(self.as_raw(), to_cstring(text).as_ptr()) }
     }
     pub fn with_icon(self, icon: &super::Icon) -> Self {
         self.set_icon(icon);

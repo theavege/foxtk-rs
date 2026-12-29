@@ -340,6 +340,27 @@ pub enum SplitterStyle {
     Normal = 0x00040000,
 }
 
+#[repr(i32)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum FileListView {
+    #[default]
+    BigIcons = 0,
+    SmallIcons = 1,
+    Details = 2,
+}
+
+#[repr(i32)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum FileListSort {
+    #[default]
+    Name = 0,
+    Type = 1,
+    Size = 2,
+    Time = 3,
+    User = 4,
+    Group = 5,
+}
+
 #[repr(C)]
 #[derive(Default)]
 pub enum Selector {
