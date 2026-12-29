@@ -27,7 +27,7 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          #~ - windows-latest
+          - windows-latest
           #~ - macos-latest
 
     steps:
@@ -81,6 +81,25 @@ jobs:
         run: |
           xvfb-run -a cargo test --locked -p foxtk --test runtime
 
+      - name: Install native dependencies on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          pwsh -File '.github/workflows/make.ps1' setup
+
+      - name: Build on Windows
+        if: runner.os == 'Windows'
+        id: windows_build
+        shell: powershell
+        run: |
+          pwsh -File '.github/workflows/make.ps1' build
+
+      - name: Check CMake cache on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          pwsh -File '.github/workflows/make.ps1' cmake-cache-check '${{ steps.windows_build.outputs.foxtk_cmake_build_dir }}'
+
       - name: Install native dependencies on macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -97,22 +116,3 @@ jobs:
           cargo clippy --locked --release --quiet --examples
           cargo doc --locked --release --no-deps
           cargo fmt --check --all
-
-      - name: Install native dependencies on Windows
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          pwsh -File '.github/workflows/make.ps1' setup
-
-      - name: Check CMake cache on Windows
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          pwsh -File '.github/workflows/make.ps1' cmake-cache-check '${{ steps.windows_build.outputs.foxtk_cmake_build_dir }}'
-
-      - name: Build on Windows
-        if: runner.os == 'Windows'
-        id: windows_build
-        shell: powershell
-        run: |
-          pwsh -File '.github/workflows/make.ps1' build
