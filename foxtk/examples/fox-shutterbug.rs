@@ -26,6 +26,13 @@ struct Model {
     status: String,
 }
 
+#[derive(Clone, Copy)]
+struct RenderState {
+    rect: Option<(i32, i32, i32, i32)>,
+    color: Color,
+    weight: i32,
+}
+
 impl Default for Model {
     fn default() -> Self {
         Self {
@@ -52,6 +59,7 @@ impl Model {
 struct Shutterbug {
     canvas: foxtk::Canvas,
     status: foxtk::Label,
+    render: std::rc::Rc<std::cell::Cell<RenderState>>,
 }
 
 impl Component for Shutterbug {
@@ -88,20 +96,12 @@ impl Component for Shutterbug {
         ComponentOutcome::Changed
     }
     fn update(&self, m: &Model) {
-        let dc = foxtk::DCWindow::new(&self.canvas);
-        dc.set_foreground(self.canvas.back_color());
-        dc.fill_rectangle(0, 0, self.canvas.width(), self.canvas.height());
-        if let Some((x, y, w, h)) = m.rect {
-            dc.set_foreground(m.color);
-            for i in 0..m.weight {
-                let o = i;
-                dc.draw_line(x - o, y - o, x + w + o, y - o);
-                dc.draw_line(x + w + o, y - o, x + w + o, y + h + o);
-                dc.draw_line(x + w + o, y + h + o, x - o, y + h + o);
-                dc.draw_line(x - o, y + h + o, x - o, y - o);
-            }
-        }
-        dc.finish();
+        self.render.set(RenderState {
+            rect: m.rect,
+            color: m.color,
+            weight: m.weight,
+        });
+        self.canvas.refresh();
         self.status.set_text(&m.rect.map_or_else(
             || m.status.clone(),
             |(x, y, w, h)| format!("Region: {x}, {y}  {w} × {h}   Delay: {} ms", m.delay),
@@ -111,6 +111,11 @@ impl Component for Shutterbug {
         let root = foxtk::VerticalFrame::new(parent).with_layout(Layout::Fill);
         let bar = foxtk::HorizontalFrame::new(&root).with_layout(Layout::FillX);
         let canvas = foxtk::Canvas::new(&root).with_layout(Layout::Fill);
+        let render = std::rc::Rc::new(std::cell::Cell::new(RenderState {
+            rect: None,
+            color: Color::from_rgb(255, 80, 80),
+            weight: 2,
+        }));
         let status = foxtk::Label::new(&root, "Drag to select a region");
         status.set_layout(Layout::FillX);
         for (text, ev) in [
@@ -144,7 +149,35 @@ impl Component for Shutterbug {
         let active = std::rc::Rc::new(std::cell::Cell::new(false));
         let a = active.clone();
         let s = sender;
-        canvas.set_mouse_callback(move |_, code, x, y, _, _, _, _| match code {
+        let draw_state = render.clone();
+        canvas.set_mouse_callback(move |canvas, code, x, y, _, _, width, height| match code {
+            6 => {
+                let state = draw_state.get();
+                let dc = foxtk::DCWindow::new(&canvas);
+                dc.set_foreground(canvas.back_color());
+                dc.fill_rectangle(x, y, width, height);
+                if let Some((rx, ry, rw, rh)) = state.rect {
+                    dc.set_foreground(state.color);
+                    for offset in 0..state.weight.max(1) {
+                        dc.draw_line(rx - offset, ry - offset, rx + rw + offset, ry - offset);
+                        dc.draw_line(
+                            rx + rw + offset,
+                            ry - offset,
+                            rx + rw + offset,
+                            ry + rh + offset,
+                        );
+                        dc.draw_line(
+                            rx + rw + offset,
+                            ry + rh + offset,
+                            rx - offset,
+                            ry + rh + offset,
+                        );
+                        dc.draw_line(rx - offset, ry + rh + offset, rx - offset, ry - offset);
+                    }
+                }
+                dc.finish();
+                true
+            }
             1 => {
                 a.set(true);
                 let _ = s.send(Event::Begin(x, y));
@@ -161,7 +194,11 @@ impl Component for Shutterbug {
             }
             _ => false,
         });
-        Self { canvas, status }
+        Self {
+            canvas,
+            status,
+            render,
+        }
     }
 }
 
