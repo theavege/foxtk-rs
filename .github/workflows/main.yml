@@ -54,7 +54,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          cargo test --locked -p foxtk-sys --test windows_build_support
+          cargo test --offline -p foxtk-sys --test windows_build_support
           bash '.github/workflows/check-windows-cmake.sh'
 
       - name: Check bridge and Rust call consistency
