@@ -10,12 +10,12 @@ function _setup
                     sudo apt-get update
                     sudo apt-get install -y shfmt shellcheck ninja-build cmake pkg-config clang libclang-dev build-essential \
                         libx11-dev libxext-dev libxft-dev libxrender-dev libfontconfig1-dev libfreetype-dev \
-                        libjpeg-dev libpng-dev libtiff-dev libxi-dev libxcursor-dev libfox-1.6-dev xvfb
+                        libjpeg-dev libpng-dev libtiff-dev libxi-dev libxcursor-dev libfox-1.6-dev libpipewire-0.3-dev xvfb
                     ;;
                 fedora | alma)
                     sudo dnf install -y shfmt ShellCheck ninja-build cmake pkgconf-pkg-config clang llvm-devel gcc-c++ \
                         libX11-devel libXext-devel libXft-devel libXrender-devel fontconfig-devel freetype-devel \
-                        libjpeg-turbo-devel libpng-devel libtiff-devel libXi-devel libXcursor-devel fox-devel xorg-x11-server-Xvfb
+                        libjpeg-turbo-devel libpng-devel libtiff-devel libXi-devel libXcursor-devel fox-devel pipewire-devel xorg-x11-server-Xvfb
                     ;;
             esac 1>/dev/null
         fi
