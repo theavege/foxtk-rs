@@ -156,7 +156,8 @@ impl Component for FileBrowser {
     }
 
     fn update(&self, model: &Self::State) {
-        self.directory.set_text(&model.directory.display().to_string());
+        self.directory
+            .set_text(&model.directory.display().to_string());
         self.status.set_text(&model.message);
         self.list.clear_items();
         for entry in &model.entries {

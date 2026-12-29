@@ -3,7 +3,7 @@
 //! Move with the arrow keys or A/D, rotate with Up or W, drop with Space,
 //! and restart after a game over with Enter. Escape closes the window.
 
-use foxtk::{prelude::Color, Game, Graphics};
+use foxtk::{Game, Graphics, prelude::Color};
 
 const COLS: usize = 10;
 const ROWS: usize = 20;
