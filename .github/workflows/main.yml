@@ -42,21 +42,6 @@ jobs:
         run: |
           bash '.github/workflows/make.sh' setup
 
-      - name: Install native dependencies on macOS
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          brew install fox cmake ninja pkgconf llvm
-          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
-
-      - name: Check Windows archive and CMake setup on Linux
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          cargo test --offline -p foxtk-sys --test windows_build_support
-          bash '.github/workflows/check-windows-cmake.sh'
-
       - name: Check bridge and Rust call consistency
         if: runner.os == 'Linux'
         shell: bash
@@ -71,6 +56,13 @@ jobs:
         shell: bash
         run: |
           bash '.github/workflows/make.sh' build
+
+      - name: Check Windows archive and CMake setup on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo test --locked -p foxtk-sys --test windows_build_support
+          bash '.github/workflows/check-windows-cmake.sh'
 
       - name: Check formatting and lint on Linux
         if: runner.os == 'Linux'
@@ -88,6 +80,14 @@ jobs:
         shell: bash
         run: |
           xvfb-run -a cargo test --locked -p foxtk --test runtime
+
+      - name: Install native dependencies on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install fox cmake ninja pkgconf llvm
+          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
 
       - name: Build and lint on macOS
         if: runner.os == 'macOS'
