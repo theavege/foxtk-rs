@@ -1072,6 +1072,7 @@ FXId_get_id(const FXId* self);
   //~ FXMenuCascade.h
   FOXTK_OPAQUE(FXMenuCascade)
   FXMenuCascade* FXMenuCascade_new(FXComposite* prt, const char* text);
+  void FXMenuCascade_set_menu(FXMenuCascade* self, FXPopup* menu);
 
   //~ FXMenuPane.h
   FOXTK_OPAQUE(FXMenuPane)

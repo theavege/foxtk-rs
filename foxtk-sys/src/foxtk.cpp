@@ -3989,6 +3989,10 @@ extern "C"
   {
     return make_widget<FXMenuCascade, FXComposite>(prt, text);
   }
+  void FXMenuCascade_set_menu(FXMenuCascade* self, FXPopup* menu)
+  {
+    self->setMenu(menu);
+  }
 
   //~ FXMenuRadio.h
   FXMenuRadio* FXMenuRadio_new(FXComposite* prt, const char* text)

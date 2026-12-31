@@ -131,6 +131,9 @@ impl MenuCascade {
             ))
         }
     }
+    pub fn set_menu(&self, menu: &MenuPane) {
+        unsafe { FXMenuCascade_set_menu(self.as_raw(), menu.as_raw() as *mut FXPopup) }
+    }
 }
 
 impl_widget!(MenuSeparator, IdExt, DrawableExt, WindowExt);

@@ -1,9 +1,10 @@
-//! Shutterbug-style screen-region selector built with `Component`.
+//! A ShutterBug-style screen snipper implemented as a `Component`.
 //!
-//! Select a rectangle in primary-monitor coordinates, then save it as PNG.
-//! A capture delay lets you move this control window away from the target.
+//! Drag on the work area to place or resize the lasso. Right-click for the
+//! ShutterBug command menu. Captures are saved as PNG files.
 
 use foxtk::prelude::*;
+use std::{cell::Cell, rc::Rc, thread, time::Duration};
 
 #[derive(Clone)]
 enum Event {
@@ -13,8 +14,21 @@ enum Event {
     Clear,
     Delay(u32),
     Weight(i32),
-    Color,
-    Capture(String),
+    Color(Color),
+    ToggleInside,
+    ToggleLasso,
+    Size(i32),
+    Capture(String, u32, i32, i32),
+    Captured(Result<String, String>),
+}
+
+#[derive(Clone, Copy)]
+struct Render {
+    rect: Option<(i32, i32, i32, i32)>,
+    color: Color,
+    weight: i32,
+    inside: bool,
+    lasso: bool,
 }
 
 struct Model {
@@ -23,156 +37,324 @@ struct Model {
     delay: u32,
     weight: i32,
     color: Color,
+    inside: bool,
+    lasso: bool,
+    fixed_size: i32,
+    capturing: bool,
     status: String,
-}
-
-#[derive(Clone, Copy)]
-struct RenderState {
-    rect: Option<(i32, i32, i32, i32)>,
-    color: Color,
-    weight: i32,
 }
 
 impl Default for Model {
     fn default() -> Self {
         Self {
             start: None,
-            rect: None,
-            delay: 0,
-            weight: 2,
-            color: Color::from_rgb(255, 80, 80),
-            status: "Drag to select a primary-monitor region".to_owned(),
+            rect: Some((100, 100, 100, 100)),
+            delay: 3000,
+            weight: 3,
+            color: Color::from_rgb(255, 128, 128),
+            inside: false,
+            lasso: true,
+            fixed_size: 0,
+            capturing: false,
+            status: "Drag the red lasso to select an area · right-click for commands".into(),
         }
     }
 }
 
 impl Model {
     fn update_rect(&mut self, x: i32, y: i32) {
-        if let Some((sx, sy)) = self.start {
-            let left = sx.min(x);
-            let top = sy.min(y);
-            self.rect = Some((left, top, (sx - x).abs().max(8), (sy - y).abs().max(8)));
-        }
+        let Some((sx, sy)) = self.start else { return };
+        let (w, h) = if self.fixed_size > 0 {
+            (self.fixed_size, self.fixed_size)
+        } else {
+            ((sx - x).abs().max(8), (sy - y).abs().max(8))
+        };
+        self.rect = if self.fixed_size > 0 {
+            Some((x - sx, y - sy, w, h))
+        } else {
+            Some((sx.min(x), sy.min(y), w, h))
+        };
     }
 }
 
 struct Shutterbug {
     canvas: foxtk::Canvas,
     status: foxtk::Label,
-    render: std::rc::Rc<std::cell::Cell<RenderState>>,
+    window: foxtk::Window,
+    render: Rc<Cell<Render>>,
 }
 
 impl Component for Shutterbug {
     type Event = Event;
     type State = Model;
-    fn handle(event: Event, m: &mut Model, _: Sender<Event>) -> ComponentOutcome {
+
+    fn handle(event: Event, m: &mut Model, sender: Sender<Event>) -> ComponentOutcome {
         match event {
             Event::Begin(x, y) => {
-                m.start = Some((x, y));
-                m.rect = Some((x, y, 8, 8));
-            }
-            Event::Move(x, y) | Event::End(x, y) => m.update_rect(x, y),
-            Event::Clear => {
-                m.start = None;
-                m.rect = None;
-            }
-            Event::Delay(d) => m.delay = d,
-            Event::Weight(w) => m.weight = w,
-            Event::Color => m.color = Color::from_rgb(255, 80, 80),
-            Event::Capture(path) => {
-                if let Some((x, y, w, h)) = m.rect {
-                    if m.delay > 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(m.delay as u64));
-                    }
-                    m.status = match capture_region(x, y, w, h, &path) {
-                        Ok(()) => format!("Saved {path}"),
-                        Err(error) => format!("Capture failed: {error}"),
-                    };
+                m.start = Some(if m.fixed_size > 0 {
+                    m.rect
+                        .map_or((0, 0), |(left, top, _, _)| (x - left, y - top))
                 } else {
-                    m.status = "Select a region first".to_owned();
+                    (x, y)
+                });
+                m.update_rect(x, y);
+            }
+            Event::Move(x, y) | Event::End(x, y) => {
+                m.update_rect(x, y);
+                if matches!(event, Event::End(_, _)) {
+                    m.start = None;
                 }
+            }
+            Event::Clear => m.rect = None,
+            Event::Delay(delay) => m.delay = delay,
+            Event::Weight(weight) => m.weight = weight.clamp(1, 6),
+            Event::Color(color) => m.color = color,
+            Event::ToggleInside => m.inside = !m.inside,
+            Event::ToggleLasso => m.lasso = !m.lasso,
+            Event::Size(size) => {
+                m.fixed_size = size;
+                if let Some((x, y, _, _)) = m.rect {
+                    if size > 0 {
+                        m.rect = Some((x, y, size, size));
+                    }
+                }
+            }
+            Event::Capture(path, requested_delay, screen_x, screen_y) => {
+                let Some(rect) = m.rect else {
+                    m.status = "Select a region first".into();
+                    return ComponentOutcome::Changed;
+                };
+                let delay = if requested_delay == u32::MAX {
+                    m.delay
+                } else {
+                    requested_delay
+                };
+                let sender = sender.clone();
+                m.capturing = true;
+                thread::spawn(move || {
+                    // Let FOX hide the selector and let the desktop repaint.
+                    thread::sleep(Duration::from_millis(delay as u64 + 100));
+                    let result = capture_region(rect, screen_x, screen_y, &path)
+                        .map(|()| path)
+                        .map_err(|e| e.to_string());
+                    let _ = sender.send(Event::Captured(result));
+                });
+                m.status = if delay == 0 {
+                    "Capturing…".into()
+                } else {
+                    format!("Capturing in {} seconds…", delay / 1000)
+                };
+            }
+            Event::Captured(result) => {
+                m.capturing = false;
+                m.status = match result {
+                    Ok(path) => format!("Saved {path}"),
+                    Err(error) => format!("Capture failed: {error}"),
+                };
             }
         }
         ComponentOutcome::Changed
     }
+
     fn update(&self, m: &Model) {
-        self.render.set(RenderState {
+        self.render.set(Render {
             rect: m.rect,
             color: m.color,
             weight: m.weight,
+            inside: m.inside,
+            lasso: m.lasso,
         });
+        self.window.set_shown(!m.capturing);
         self.canvas.refresh();
         self.status.set_text(&m.rect.map_or_else(
             || m.status.clone(),
-            |(x, y, w, h)| format!("Region: {x}, {y}  {w} × {h}   Delay: {} ms", m.delay),
+            |(x, y, w, h)| {
+                format!(
+                    "{x}, {y}   {w} × {h}   ·   Delay: {} ms   ·   {}",
+                    m.delay, m.status
+                )
+            },
         ));
     }
+
     fn new(parent: &impl CompositeExt, sender: Sender<Event>) -> Self {
-        let root = foxtk::VerticalFrame::new(parent).with_layout(Layout::Fill);
-        let bar = foxtk::HorizontalFrame::new(&root).with_layout(Layout::FillX);
+        let root = foxtk::VerticalFrame::new(parent)
+            .with_layout(Layout::Fill)
+            .with_pad(5);
+        let title = foxtk::Label::new(&root, "ShutterBug").with_layout(Layout::FillX);
+        title.set_text("ShutterBug");
         let canvas = foxtk::Canvas::new(&root).with_layout(Layout::Fill);
-        let render = std::rc::Rc::new(std::cell::Cell::new(RenderState {
-            rect: None,
-            color: Color::from_rgb(255, 80, 80),
-            weight: 2,
+        canvas.set_back_color(Color::from_rgb(245, 245, 245));
+        let status = foxtk::Label::new(&root, "Selection: 100 × 100").with_layout(Layout::FillX);
+        let render = Rc::new(Cell::new(Render {
+            rect: Some((100, 100, 100, 100)),
+            color: Color::from_rgb(255, 128, 128),
+            weight: 3,
+            inside: false,
+            lasso: true,
         }));
-        let status = foxtk::Label::new(&root, "Drag to select a region");
-        status.set_layout(Layout::FillX);
-        for (text, ev) in [
-            ("Clear", Event::Clear),
-            ("Delay 0", Event::Delay(0)),
-            ("Delay 3s", Event::Delay(3000)),
-            ("Line +", Event::Weight(3)),
-            ("Line -", Event::Weight(1)),
-            ("Color", Event::Color),
-        ] {
-            let s = sender.clone();
-            foxtk::Button::new(&bar, text).with_callback(move |_| {
-                let _ = s.send(ev.clone());
-                false
+
+        // The popup mirrors the original ShutterBug context menu.
+        let owner = parent.root();
+        let menu = foxtk::MenuPane::new(&owner);
+        let heading = foxtk::MenuCaption::new(&menu, "ShutterBug");
+        let _ = heading;
+        foxtk::MenuSeparator::new(&menu);
+        let save = foxtk::MenuCommand::new(&menu, "Snap…");
+        let delayed = foxtk::MenuCommand::new(&menu, "Snap delayed…");
+        foxtk::MenuSeparator::new(&menu);
+        let size_menu = foxtk::MenuPane::new(&owner);
+        let size_cascade = foxtk::MenuCascade::new(&menu, "Size");
+        size_cascade.set_menu(&size_menu);
+        for size in [0, 8, 16, 24, 32, 48, 64, 128, 256, 512] {
+            let label = if size == 0 {
+                "Custom".to_owned()
+            } else {
+                format!("{size}x{size}")
+            };
+            let item = foxtk::MenuRadio::new(&size_menu, &label);
+            item.with_callback({
+                let sender = sender.clone();
+                move |_| {
+                    let _ = sender.send(Event::Size(size));
+                    false
+                }
             });
         }
-        let root_window = parent.root();
-        let save_sender = sender.clone();
-        foxtk::Button::new(&bar, "Capture PNG").with_callback(move |_| {
-            let path = root_window.save_file_dialog(
-                "Save screenshot",
-                "capture.png",
-                "PNG Image (*.png)",
+        let weight_menu = foxtk::MenuPane::new(&owner);
+        let weight_cascade = foxtk::MenuCascade::new(&menu, "Weight");
+        weight_cascade.set_menu(&weight_menu);
+        for weight in 1..=6 {
+            let item = foxtk::MenuCommand::new(&weight_menu, &format!("Line {weight}"));
+            item.with_callback({
+                let sender = sender.clone();
+                move |_| {
+                    let _ = sender.send(Event::Weight(weight));
+                    false
+                }
+            });
+        }
+        let options_menu = foxtk::MenuPane::new(&owner);
+        let options_cascade = foxtk::MenuCascade::new(&menu, "Options");
+        options_cascade.set_menu(&options_menu);
+        for (label, delay) in [
+            ("Delay: 0 seconds", 0),
+            ("Delay: 1 second", 1000),
+            ("Delay: 3 seconds", 3000),
+        ] {
+            let item = foxtk::MenuCommand::new(&options_menu, label);
+            item.with_callback({
+                let sender = sender.clone();
+                move |_| {
+                    let _ = sender.send(Event::Delay(delay));
+                    false
+                }
+            });
+        }
+        let lasso = foxtk::MenuCommand::new(&menu, "Show lasso");
+        let inside = foxtk::MenuCommand::new(&menu, "Lines inside");
+        let clear = foxtk::MenuCommand::new(&menu, "Clear lasso");
+        foxtk::MenuSeparator::new(&menu);
+        let color_top = foxtk::MenuCommand::new(&menu, "Color…");
+        color_top.with_callback({
+            let owner = parent.root();
+            let sender = sender.clone();
+            let render = render.clone();
+            move |_| {
+                let dialog = foxtk::ColorDialog::new(&owner, "Lasso Color");
+                dialog.set_rgba(render.get().color);
+                if dialog.execute() {
+                    let _ = sender.send(Event::Color(dialog.rgba()));
+                }
+                false
+            }
+        });
+        let quit = foxtk::MenuCommand::new(&menu, "Quit");
+        quit.with_callback({
+            let window = parent.root();
+            move |_| {
+                window.close_shell();
+                false
+            }
+        });
+
+        let app_window = parent.root();
+        let capture_sender = sender.clone();
+        let capture_canvas = canvas.alias();
+        save.with_callback(move |_| {
+            let path = app_window.save_file_dialog(
+                "Save Image",
+                "image.png",
+                "PNG Image (*.png)\nJPEG Image (*.jpg,*.jpeg)\nBMP Image (*.bmp)",
                 0,
             );
+            let (x, y) = capture_canvas.translate_to_root(0, 0);
             if !path.is_empty() {
-                let _ = save_sender.send(Event::Capture(path));
+                let _ = capture_sender.send(Event::Capture(path, 0, x, y));
             }
             false
         });
-        let active = std::rc::Rc::new(std::cell::Cell::new(false));
+        let app_window = parent.root();
+        let delayed_sender = sender.clone();
+        let delayed_canvas = canvas.alias();
+        delayed.with_callback(move |_| {
+            let path = app_window.save_file_dialog(
+                "Save Image",
+                "image.png",
+                "PNG Image (*.png)\nJPEG Image (*.jpg,*.jpeg)\nBMP Image (*.bmp)",
+                0,
+            );
+            let (x, y) = delayed_canvas.translate_to_root(0, 0);
+            if !path.is_empty() {
+                let _ = delayed_sender.send(Event::Capture(path, u32::MAX, x, y));
+            }
+            false
+        });
+        lasso.with_callback({
+            let sender = sender.clone();
+            move |_| {
+                let _ = sender.send(Event::ToggleLasso);
+                false
+            }
+        });
+        inside.with_callback({
+            let sender = sender.clone();
+            move |_| {
+                let _ = sender.send(Event::ToggleInside);
+                false
+            }
+        });
+        clear.with_callback({
+            let sender = sender.clone();
+            move |_| {
+                let _ = sender.send(Event::Clear);
+                false
+            }
+        });
+
+        let active = Rc::new(Cell::new(false));
         let a = active.clone();
         let s = sender;
-        let draw_state = render.clone();
+        let draw = render.clone();
+        let menu_owner = parent.root();
         canvas.set_mouse_callback(move |canvas, code, x, y, _, _, width, height| match code {
             6 => {
-                let state = draw_state.get();
+                let state = draw.get();
                 let dc = foxtk::DCWindow::new(&canvas);
                 dc.set_foreground(canvas.back_color());
                 dc.fill_rectangle(x, y, width, height);
-                if let Some((rx, ry, rw, rh)) = state.rect {
-                    dc.set_foreground(state.color);
-                    for offset in 0..state.weight.max(1) {
-                        dc.draw_line(rx - offset, ry - offset, rx + rw + offset, ry - offset);
-                        dc.draw_line(
-                            rx + rw + offset,
-                            ry - offset,
-                            rx + rw + offset,
-                            ry + rh + offset,
-                        );
-                        dc.draw_line(
-                            rx + rw + offset,
-                            ry + rh + offset,
-                            rx - offset,
-                            ry + rh + offset,
-                        );
-                        dc.draw_line(rx - offset, ry + rh + offset, rx - offset, ry - offset);
+                if state.lasso {
+                    if let Some((rx, ry, rw, rh)) = state.rect {
+                        dc.set_foreground(state.color);
+                        let d = if state.inside { 0 } else { state.weight };
+                        for k in 0..state.weight.max(1) {
+                            let off = if state.inside { k } else { -k };
+                            dc.draw_line(rx + off, ry + off, rx + rw - off, ry + off);
+                            dc.draw_line(rx + rw - off, ry + off, rx + rw - off, ry + rh - off);
+                            dc.draw_line(rx + rw - off, ry + rh - off, rx + off, ry + rh - off);
+                            dc.draw_line(rx + off, ry + rh - off, rx + off, ry + off);
+                        }
+                        let _ = d;
                     }
                 }
                 dc.finish();
@@ -192,40 +374,58 @@ impl Component for Shutterbug {
                 let _ = s.send(Event::End(x, y));
                 true
             }
+            4 => {
+                let (rx, ry) = canvas.translate_to_root(x, y);
+                menu.popup(&menu_owner, rx, ry);
+                true
+            }
             _ => false,
         });
         Self {
             canvas,
             status,
             render,
+            window: parent.root(),
         }
     }
 }
 
 fn capture_region(
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    (x, y, width, height): (i32, i32, i32, i32),
+    screen_x: i32,
+    screen_y: i32,
     path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let global_x = x + screen_x;
+    let global_y = y + screen_y;
     let monitor = xcap::Monitor::all()?
         .into_iter()
-        .find(|monitor| monitor.is_primary().unwrap_or(false))
-        .ok_or("no primary monitor found")?;
-    let x = u32::try_from(x.max(0))?;
-    let y = u32::try_from(y.max(0))?;
-    let image = monitor.capture_region(x, y, width.max(1) as u32, height.max(1) as u32)?;
-    image.save(path)?;
+        .find(|monitor| {
+            let Ok(mx) = monitor.x() else { return false };
+            let Ok(my) = monitor.y() else { return false };
+            let Ok(mw) = monitor.width() else {
+                return false;
+            };
+            let Ok(mh) = monitor.height() else {
+                return false;
+            };
+            global_x >= mx
+                && global_y >= my
+                && global_x < mx + mw as i32
+                && global_y < my + mh as i32
+        })
+        .ok_or("selected area is outside an available monitor")?;
+    let origin_x = monitor.x()?;
+    let origin_y = monitor.y()?;
+    // xcap's region coordinates are relative to the selected monitor.
+    let x = u32::try_from((global_x - origin_x).max(0))?;
+    let y = u32::try_from((global_y - origin_y).max(0))?;
+    monitor
+        .capture_region(x, y, width.max(1) as u32, height.max(1) as u32)?
+        .save(path)?;
     Ok(())
 }
 
 fn main() {
-    Shutterbug::run(
-        "Shutterbug",
-        "FoxToolkit",
-        "Shutterbug Region Selector",
-        720,
-        520,
-    );
+    Shutterbug::run("ShutterBug", "FoxToolkit", "ShutterBug", 720, 520);
 }
