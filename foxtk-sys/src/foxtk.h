@@ -1,5 +1,6 @@
 #ifndef FOXTK_H
 #define FOXTK_H
+#include <stdint.h>
 #define EXT_TEXT(widget)                                                       \
   const char* widget##_get_text(const widget* self);                           \
   void widget##_set_text(widget* self, const char* text);                      \
@@ -115,6 +116,8 @@ extern "C"
   FOXTK_OPAQUE(FXApp)
 
   //~ FXObject.h
+  uint64_t FXObject_acquire(FXObject* self);
+  unsigned char FXObject_is_alive(FXObject* self, uint64_t generation);
   void FXObject_delete(FXObject* self);
 
   //~ FXComposite.h
@@ -227,6 +230,12 @@ extern "C"
                                              const char* path);
   FOXTK_OPAQUE(FXDirList)
   FXDirList* FXDirList_new(FXComposite* prt);
+  void FXDirList_set_directory(FXDirList* self, const char* path);
+  const char* FXDirList_get_directory(const FXDirList* self);
+  const char* FXDirList_get_current_path(const FXDirList* self);
+  void FXDirList_set_pattern(FXDirList* self, const char* pattern);
+  void FXDirList_set_pattern_text(FXDirList* self, const char* pattern_text);
+  void FXDirList_toggle_hidden(FXDirList* self);
   FOXTK_OPAQUE(FXDirSelector)
   FXDirSelector* FXDirSelector_new(FXComposite* prt);
   FOXTK_OPAQUE(FXDockBar)
@@ -243,6 +252,21 @@ extern "C"
   FXDragCorner* FXDragCorner_new(FXComposite* prt);
   FOXTK_OPAQUE(FXFileList)
   FXFileList* FXFileList_new(FXComposite* prt);
+  void FXFileList_set_directory(FXFileList* self, const char* path);
+  const char* FXFileList_get_directory(const FXFileList* self);
+  const char* FXFileList_get_current_file(const FXFileList* self);
+  const char* FXFileList_get_item_pathname(const FXFileList* self, int index);
+  unsigned char FXFileList_is_item_directory(const FXFileList* self, int index);
+  int FXFileList_get_num_items(const FXFileList* self);
+  void FXFileList_set_pattern(FXFileList* self, const char* pattern);
+  void FXFileList_set_pattern_text(FXFileList* self, const char* pattern_text);
+  void FXFileList_refresh(FXFileList* self);
+  void FXFileList_set_view(FXFileList* self, int view);
+  void FXFileList_set_sort(FXFileList* self, int sort, unsigned char reverse);
+  void FXFileList_select_all(FXFileList* self);
+  void FXFileList_deselect_all(FXFileList* self);
+  void FXFileList_invert_selection(FXFileList* self);
+  void FXFileList_toggle_hidden(FXFileList* self);
   FOXTK_OPAQUE(FXFoldingList)
   FXFoldingList* FXFoldingList_new(FXComposite* prt);
   FOXTK_OPAQUE(FXFontDialog)
@@ -410,6 +434,7 @@ FXId_get_id(const FXId* self);
   void FXWindow_set_width(FXWindow* self, int width);
   void FXWindow_set_height(FXWindow* self, int height);
   void FXWindow_set_layout_hints(FXWindow* self, unsigned val);
+  unsigned FXWindow_get_layout_hints(const FXWindow* self);
   void FXWindow_set_x(FXWindow* self, int x);
   void FXWindow_set_y(FXWindow* self, int y);
   int FXWindow_get_x(const FXWindow* self);
@@ -422,6 +447,7 @@ FXId_get_id(const FXId* self);
   // Runs before the shell closes. The callback cannot cancel the close.
   void FXWindow_on_close(FXWindow* self, CbWidget cb, void* ctx, CbDrop drop);
   void FXWindow_set_shell_title(FXWindow* self, const char* title);
+  void FXWindow_set_shown(FXWindow* self, unsigned char shown);
   void FXWindow_grab(FXWindow* self);
   void FXWindow_ungrab(FXWindow* self);
   // Close the shell without asking its close callback again.
@@ -474,6 +500,7 @@ FXId_get_id(const FXId* self);
   //~ FXPrintDialog.h
   FOXTK_OPAQUE(FXPrintDialog)
   FXPrintDialog* FXPrintDialog_new(FXWindow* owner, const char* title);
+  unsigned FXPrintDialog_execute(FXPrintDialog* self);
 
   //~ FXDialogBox.h
   FOXTK_OPAQUE(FXDialogBox)
@@ -543,6 +570,7 @@ FXId_get_id(const FXId* self);
   // so a caller enumerates and checks for empty strings.
   FOXTK_OPAQUE(FXRecentFiles)
   FXRecentFiles* FXRecentFiles_new(FXApp* app);
+  FXApp* FXRecentFiles_get_app(const FXRecentFiles* self);
   int FXRecentFiles_get_max_files(const FXRecentFiles* self);
   void FXRecentFiles_set_max_files(FXRecentFiles* self, int mx);
   const char* FXRecentFiles_get_file(const FXRecentFiles* self, int index);
@@ -628,9 +656,12 @@ FXId_get_id(const FXId* self);
   int FXText_cursor_pos(const FXText* self);
   int FXText_cursor_row(const FXText* self);
   int FXText_cursor_column(const FXText* self);
+  void FXText_set_cursor_pos(FXText* self, int position);
+  void FXText_make_position_visible(FXText* self, int position);
   unsigned char FXText_is_modified(const FXText* self);
   void FXText_set_modified(FXText* self, unsigned char modified);
   void FXText_set_tab_columns(FXText* self, int columns);
+  void FXText_set_show_active(FXText* self, unsigned char show);
   unsigned FXText_get_style(const FXText* self);
   void FXText_set_style(FXText* self, unsigned style);
   int FXText_find_text(FXText* self,
@@ -648,6 +679,8 @@ FXId_get_id(const FXId* self);
   //~ FXTextField.h
   FOXTK_OPAQUE(FXTextField)
   FXTextField* FXTextField_new(FXComposite* prt);
+  FXTextField* FXTextField_new_cursor(FXComposite* prt, FXText* text, unsigned char column);
+  void FXTextField_set_num_columns(FXTextField* self, int columns);
   EXT_TEXT(FXTextField)
   EXT_JUSTIFY(FXTextField)
   EXT_EDITABLE(FXTextField)
@@ -768,6 +801,10 @@ FXId_get_id(const FXId* self);
   FOXTK_OPAQUE(FXTopWindow)
   void FXTopWindow_set_hspacing(FXTopWindow* self, int hspacing);
   void FXTopWindow_set_vspacing(FXTopWindow* self, int vspacing);
+  void FXTopWindow_set_pad_bottom(FXTopWindow* self, int pad);
+  void FXTopWindow_set_pad_left(FXTopWindow* self, int pad);
+  void FXTopWindow_set_pad_right(FXTopWindow* self, int pad);
+  void FXTopWindow_set_pad_top(FXTopWindow* self, int pad);
   void FXTopWindow_set_icon(FXTopWindow* self, FXIcon* icon);
   void FXTopWindow_set_mini_icon(FXTopWindow* self, FXIcon* icon);
 
@@ -788,6 +825,13 @@ FXId_get_id(const FXId* self);
   FXPacker* FXPacker_new(FXComposite* prt);
   void FXPacker_set_hspacing(FXPacker* self, int val);
   void FXPacker_set_vspacing(FXPacker* self, int val);
+  void FXPacker_set_pad_bottom(FXPacker* self, int pad);
+  void FXPacker_set_pad_left(FXPacker* self, int pad);
+  void FXPacker_set_pad_right(FXPacker* self, int pad);
+  void FXPacker_set_pad_top(FXPacker* self, int pad);
+  void FXPacker_set_frame_style(FXPacker* self, unsigned style);
+  void FXPacker_set_uniform_width(FXPacker* self, unsigned char uniform);
+  void FXPacker_set_uniform_height(FXPacker* self, unsigned char uniform);
 
   //~ FXMatrix.h
   FOXTK_OPAQUE(FXMatrix)
@@ -925,6 +969,7 @@ FXId_get_id(const FXId* self);
   //~ FXTableItem.h
   FOXTK_OPAQUE(FXTableItem)
   FXTableItem* FXTableItem_new(FXTable* tbl, const char* text);
+  FXApp* FXTableItem_get_app(const FXTableItem* self);
 
   //~ FXCanvas.h
   FOXTK_OPAQUE(FXCanvas)
@@ -1015,6 +1060,7 @@ FXId_get_id(const FXId* self);
   FXMenuButton* FXMenuButton_new(FXComposite* prt,
                                  const char* title,
                                  FXPopup* pop);
+  void FXMenuButton_set_icon(FXMenuButton* self, FXIcon* icon);
   void FXMenuButton_set_popup_style(FXMenuButton* self, unsigned style);
   void FXMenuButton_set_attachment(FXMenuButton* self, unsigned attachment);
   EXT_STYLE(FXMenuButton)
@@ -1026,6 +1072,7 @@ FXId_get_id(const FXId* self);
   //~ FXMenuCascade.h
   FOXTK_OPAQUE(FXMenuCascade)
   FXMenuCascade* FXMenuCascade_new(FXComposite* prt, const char* text);
+  void FXMenuCascade_set_menu(FXMenuCascade* self, FXPopup* menu);
 
   //~ FXMenuPane.h
   FOXTK_OPAQUE(FXMenuPane)
@@ -1042,6 +1089,7 @@ FXId_get_id(const FXId* self);
   FOXTK_OPAQUE(FXMenuCommand)
   FXMenuCommand* FXMenuCommand_new(FXComposite* prt, const char* text);
   void FXMenuCommand_set_icon(FXMenuCommand* self, FXIcon* icon);
+  void FXMenuCommand_set_text(FXMenuCommand* self, const char* text);
   void FXMenuCommand_set_accel_text(FXMenuCommand* self, const char* text);
   const char* FXMenuCommand_get_accel_text(const FXMenuCommand* self);
 

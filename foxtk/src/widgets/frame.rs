@@ -5,7 +5,6 @@ use foxtk_sys::*;
 impl_widget!(
     GroupBox,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
     PackerExt,
@@ -27,11 +26,10 @@ impl GroupBox {
 impl_widget!(
     VerticalFrame,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl VerticalFrame {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -44,11 +42,10 @@ impl VerticalFrame {
 impl_widget!(
     HorizontalFrame,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl HorizontalFrame {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -61,11 +58,10 @@ impl HorizontalFrame {
 impl_widget!(
     Matrix,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl Matrix {
     pub fn new(parent: &impl CompositeExt, rows: i32) -> Self {
@@ -96,14 +92,7 @@ impl Matrix {
     }
 }
 
-impl_widget!(
-    Splitter,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(Splitter, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl Splitter {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe {
@@ -144,7 +133,7 @@ impl Splitter {
     }
 }
 
-impl_widget!(ScrollBar, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(ScrollBar, IdExt, DrawableExt, WindowExt);
 impl ScrollBar {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXScrollBar_new(parent.as_raw() as *mut FXComposite)) }
@@ -167,11 +156,10 @@ impl ScrollBar {
 impl_widget!(
     Packer,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl Packer {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -179,23 +167,23 @@ impl Packer {
     }
 }
 
-impl_widget!(Spring, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(
+    Spring,
+    IdExt,
+    DrawableExt,
+    WindowExt,
+    PackerExt,
+    CompositeExt
+);
 impl Spring {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXSpring_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(
-    Composite,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(Composite, IdExt, DrawableExt, WindowExt, CompositeExt);
 
-impl_widget!(@as FourSplitter, FX4Splitter, IdExt, FrameExt, DrawableExt, WindowExt, CompositeExt);
+impl_widget!(@as FourSplitter, FX4Splitter, IdExt, DrawableExt, WindowExt, CompositeExt);
 impl FourSplitter {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FX4Splitter_new(parent.as_raw() as *mut FXComposite)) }
@@ -224,7 +212,7 @@ impl FourSplitter {
     }
 }
 
-impl_widget!(HorizontalSeparator, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(HorizontalSeparator, IdExt, DrawableExt, WindowExt, FrameExt);
 impl HorizontalSeparator {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe {
@@ -235,7 +223,7 @@ impl HorizontalSeparator {
     }
 }
 
-impl_widget!(Separator, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Separator, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Separator {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXSeparator_new(parent.as_raw() as *mut FXComposite)) }
@@ -248,7 +236,7 @@ impl Separator {
     }
 }
 
-impl_widget!(VerticalSeparator, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(VerticalSeparator, IdExt, DrawableExt, WindowExt, FrameExt);
 impl VerticalSeparator {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXVerticalSeparator_new(parent.as_raw() as *mut FXComposite)) }

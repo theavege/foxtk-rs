@@ -207,6 +207,7 @@ pub trait Game: Default + 'static {
             }
             if game.borrow().quit() {
                 canvas_for_tick.close_shell();
+                return false;
             }
             canvas_for_tick.refresh();
             false

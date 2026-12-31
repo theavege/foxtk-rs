@@ -64,14 +64,14 @@ foxtk = { git = "https://github.com/theavege/foxtk-rs", branch = "alpha/9" }
 `foxtk` features are `nobuild` and `game`. Neither is default.
 
 - **Linux:** the default build downloads FOX 1.6.59, checks its SHA-256, and
-  compiles it. It still probes `pkg-config` for `fox`, so the FOX 1.6
-  development package has to be installed even though the library that gets
-  linked is the one just built. The build also needs CMake, Ninja, a C++
-  compiler, and libclang for bindgen. On Debian or Ubuntu:
-  `sudo apt install build-essential clang libclang-dev cmake ninja-build pkg-config libfox-1.6-dev xvfb`.
-  The CI setup script also installs `shellcheck` and `shfmt`:
-  `.github/workflows/make.sh setup`. `--features nobuild` links the installed
-  shared FOX library instead of building one. `nobuild` is Linux-only.
+  compiles it. `pkg-config` locates FOX's X11, font, and image dependencies;
+  the build also needs CMake, Ninja, a C++ compiler, and libclang for bindgen.
+  On Debian or Ubuntu:
+  `sudo apt install build-essential clang libclang-dev cmake ninja-build pkg-config libx11-dev libxext-dev libxft-dev libxrender-dev libfontconfig1-dev libfreetype-dev libjpeg-dev libpng-dev libtiff-dev xvfb`.
+  `--features nobuild` links the installed shared FOX library instead of
+  building one, so CI installs the FOX development package for that Clippy
+  configuration. `nobuild` is Linux-only. The CI setup script also installs
+  `shellcheck` and `shfmt`: `.github/workflows/make.sh setup`.
 - **Windows:** install Visual Studio Build Tools with the C++ workload. The
   CMake component supplies Ninja, and the LLVM/Clang component supplies
   libclang. The build script fetches FOX 1.6.59 over HTTPS, verifies its
@@ -80,10 +80,18 @@ foxtk = { git = "https://github.com/theavege/foxtk-rs", branch = "alpha/9" }
   with Homebrew (`brew install fox cmake ninja pkgconf llvm`). GUI examples
   also need XQuartz. macOS support will be considered once the CI build passes.
 
+Cross-compilation is not supported. The native compiler target must match the
+Rust host target.
+
 Build the library and examples with `cargo build -p foxtk --examples`. The
-cargo examples on this branch are `stateless`, `advanced`, `fox-calculator`,
-`fox-adie`, and `fox-scribble`. `stateless` is the minimal `App` and
-`MainWindow`. `advanced` is the component showcase (the 7GUIs-style panels).
+cargo examples on this branch include `stateless`, `advanced`,
+`todo-persistence`, `file-browser`, `fox-calculator`, `fox-adie`, and
+`fox-scribble`.
+`stateless` is the minimal `App` and `MainWindow`. `advanced` is the component
+showcase (the 7GUIs-style panels).
+`todo-persistence` demonstrates CRUD operations and storing application state
+in the FOX registry. `file-browser` demonstrates filesystem listing, selection,
+and directory dialogs using `Component`.
 `fox-calculator` and `fox-adie` are compact Rust programs inspired by FOX
 Calculator and Adie: arithmetic, file open/save, and `Component`, not full
 feature parity with those FOX applications.
@@ -91,6 +99,8 @@ feature parity with those FOX applications.
 ```text
 cargo run -p foxtk --example stateless
 cargo run -p foxtk --example advanced
+cargo run -p foxtk --example todo-persistence
+cargo run -p foxtk --example file-browser
 cargo run -p foxtk --example fox-calculator
 cargo run -p foxtk --example fox-adie
 cargo run -p foxtk --example fox-scribble
@@ -120,55 +130,64 @@ where the type can name what it uses.
 `Timeout<'app>` borrows the `App` and unregisters the timer on drop.
 `TreeItem<'tree>` borrows its `TreeList`. `DCWindow<'drawable>` borrows the
 drawable it paints, and `DCPrint<'app>` borrows the `App`. Those two are
-bridge allocations, not child widgets, so drop calls `FXDCWindow_free` or
-`FXDCPrint_free`. Forgetting `finish` does not leak a `DCWindow`.
+bridge allocations, not child widgets, so drop normally calls `FXDCWindow_free`
+or `FXDCPrint_free`. If their owner has already been destroyed, release skips
+the native destructor instead of touching deleted state.
 
 `App::new` is once per process. FOX keeps the `argv` pointer, so the `App`
 holds that vector in a process `OnceLock` instead of leaking it with
 `mem::forget`. A second `App::new` panics. Dropping an `App` handle does not
 destroy the `FXApp` and does not free `argv`.
 
-`ObjectExt::from_raw` is unsafe. The pointer must be a non-null live object of
-the wrapper's native type and must stay valid for every use of the wrapper.
+`ObjectExt::from_raw` is unsafe. The pointer must identify a live object of the
+wrapper's native type when called. Handles carry a native generation and check
+it before every FFI call. Aliases retain that generation, and stale handles
+panic instead of reaching deleted memory. Windows are checked against FOX's
+live window tree; table and tree items are invalidated when their owner clears
+or resizes them and when their owning subtree is destroyed. Objects outside
+the bridge's ownership tracking still require the caller to preserve them.
 Null panics in `from_raw` and does not construct a handle.
+
+Those handles are not `Send` or `Sync`. `NonNull` would be both; a
+`PhantomData<Rc<()>>` marker, the same one as `ComponentMount`, makes a
+`Button`, `App`, `Timeout`, `DCWindow`, and `DCPrint` UI-thread only. That is
+not a lifetime. `TreeItem` is not `Send` because it borrows a `TreeList`.
+`ComponentSender` stays `Send`, so a worker can deliver an event without
+touching FOX.
 
 Timeouts are milliseconds. `App::add_timeout` passes `ms` through to FOX 1.6
 `FXApp::addTimeout`. FOX 1.7 uses nanoseconds; this crate builds 1.6.59.
 
 ## Layout defaults
 
+`Layout` is the FOX layout bitfield. Combine flags with `|`. `set_layout`
+replaces the layout bits. `set_width`, `set_height`, and `set_size` do not:
+each writes the size, then calls `set_layout` with the previous hints and
+only that axis changed.
+
+A non-zero size fixes that axis (`FixWidth` or `FixHeight`) and clears the
+fill bit on it. Zero clears the fix bit and sets the fill bit (`FillX` or
+`FillY`). The other axis, the side, and the alignment stay. `set_size` does
+not finish on `Normal`.
+
+`with_height(n)` for `n != 0` fixes the height and ORs `FillX`, so the fixed
+height is kept. `with_height(0)` clears the fixed height and ORs `Fill`.
+`with_width` is `set_width` only.
+
 These constructors add layout that FOX itself does not. `HEIGHT` is 30.
 
 - `HorizontalFrame::new` calls `with_height(30)` and then
   `with_frame(FrameStyle::Thick)`. The frame is a 30px-tall row with
-  `Layout::FillX`. `HorizontalFrame::new(parent).with_height(0)` replaces that
-  with `Layout::Fill`. `fox-calculator` does this where the row must grow.
+  `Layout::FixHeight | Layout::FillX`. `HorizontalFrame::new(parent).with_height(0)`
+  clears the fixed height and fills both axes, keeping any other hints.
+  `fox-calculator` does this where the row must grow.
 - `Label::new` and `ProgressBar::new` also call `with_height(30)`, so they
-  end on `Layout::FillX` at 30px.
+  end on `Layout::FixHeight | Layout::FillX` at 30px.
 - `Button::new` and `Label::new` prefix the caption with `&`. FOX treats the
   next character as a mnemonic. The other text constructors do not.
 - `GroupBox::new` and `VerticalFrame::new` use a thick frame and
   `Layout::FillX`. `Text::new` uses `Layout::Fill` and `Selector::CHANGED`.
   `TextField::new` uses `Layout::FillX` and `Selector::CHANGED`.
-
-`WindowExt::set_width` and `set_height` set the FOX size and then replace
-every layout hint through `set_layout`:
-
-| Call | Layout installed |
-| --- | --- |
-| `set_height(0)` | `Layout::Fill` |
-| `set_height(n)` for `n != 0` | `Layout::FixHeight` |
-| `set_width(0)` | `Layout::Fill` |
-| `set_width(n)` for `n != 0` | `Layout::FixWidth` |
-| `with_height(0)` | `set_height(0)`, then `Layout::Fill` |
-| `with_height(n)` for `n != 0` | `set_height(n)`, then `Layout::FillX` |
-| `with_width` | `set_width` only |
-| `set_size` | `set_height`, then `set_width`, then `Layout::Normal` |
-
-A non-zero `with_height` therefore does not keep `FixHeight`. Combining
-`set_width` and `set_height` does not OR the hints together; the last
-`set_layout` wins, and `set_size` finishes on `Layout::Normal`. This is the
-0.0.9 behavior. It is not yet a merge of the previous hints.
 
 ## Components
 
@@ -346,7 +365,7 @@ component chore living until its callback returns, and `App` keeping the
 
 ### 0.1.0 — pre-release people can depend on
 
-- [ ] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
+- [x] `set_width`, `set_height`, and `with_height` change the size without replacing the rest of the layout hints. They still call `set_layout`; see [Layout defaults](#layout-defaults)
 - [ ] README shows `cargo add foxtk` after `0.0.9` is the crates.io version. Until then the git dependency above is the one that matches this code. Linux and Windows build requirements are in [Building](#building)
 - [ ] rustdoc builds on docs.rs
 - [ ] these limits are repeated on the types, not only in this file (which `foxtk` includes as its crate docs): most widgets do not borrow their parent, macOS is experimental, and the toolkit is FOX 1.6.59 (timeouts are milliseconds, not the nanoseconds of FOX 1.7)

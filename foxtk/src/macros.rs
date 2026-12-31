@@ -4,18 +4,28 @@ macro_rules! impl_widget {
         // `Component` stores its view in a `'static` closure, so `Button<'parent>`
         // cannot be named there. Null panics here instead of becoming an empty
         // handle that fails later in `as_raw`.
-        pub struct $name(std::ptr::NonNull<$raw>);
+        //
+        // Every wrapper keeps the native generation returned by the bridge.
+        // `as_raw` checks that generation before any safe API method can call
+        // FOX, so destroying the native object makes this handle fail closed.
+        // The UI marker keeps handles `!Send`; `ComponentSender` stays `Send`.
+        pub struct $name {
+            handle: $crate::Handle<$raw>,
+            _not_send: $crate::UiThread,
+        }
 
         impl ObjectExt for $name {
             type T = $raw;
             fn as_raw(&self) -> *mut Self::T {
-                self.0.as_ptr()
+                self.handle.as_raw()
             }
             unsafe fn from_raw(obj: *mut Self::T) -> Self {
-                Self($crate::require_handle(
-                    concat!(stringify!($name), "::from_raw"),
-                    obj,
-                ))
+                Self {
+                    handle: unsafe {
+                        $crate::Handle::new(concat!(stringify!($name), "::from_raw"), obj)
+                    },
+                    _not_send: $crate::UiThread::new(),
+                }
             }
         }
 

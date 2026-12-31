@@ -6,11 +6,10 @@ use foxtk_sys::*;
 impl_widget!(
     Switcher,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl Switcher {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -31,7 +30,6 @@ impl Switcher {
 impl_widget!(
     TabBar,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
     PackerExt,
@@ -46,7 +44,6 @@ impl TabBar {
 impl_widget!(
     TabBook,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
     PackerExt,
@@ -73,15 +70,7 @@ impl TabBook {
     }
 }
 
-impl_widget!(
-    TabItem,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    PackerExt,
-    CompositeExt
-);
+impl_widget!(TabItem, IdExt, DrawableExt, WindowExt, FrameExt);
 impl TabItem {
     pub fn new(parent: &TabBook, text: &str) -> Self {
         let c_text = to_cstring(text);
@@ -103,11 +92,10 @@ impl TabItem {
 impl_widget!(
     Shutter,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl Shutter {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -124,11 +112,10 @@ impl Shutter {
 impl_widget!(
     ShutterItem,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl ShutterItem {
     pub fn new(parent: &Shutter, text: &str) -> Self {

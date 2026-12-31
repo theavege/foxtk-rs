@@ -18,6 +18,7 @@
 #undef max
 #endif
 #include "foxtk.h"
+#include "registry.h"
 #include <type_traits>
 #include <utility>
 #include <new>
@@ -76,6 +77,17 @@ string_result(const FXString& value)
 // INTERNAL WIDGET CONSTRUCTION TEMPLATES
 // ============================================================================
 
+template<typename T, typename... Args>
+inline T*
+make_tracked(FXObject* owner, Args&&... args)
+{
+  auto* object = new T(std::forward<Args>(args)...);
+  if constexpr (std::is_base_of<FXObject, T>::value) {
+    foxtk_registry::register_new(object, owner);
+  }
+  return object;
+}
+
 /// Generic widget construction helper used only inside this translation unit.
 /// Returns a new widget instance or nullptr when the parent is null.
 template<typename Widget, typename Parent, typename... Args>
@@ -83,7 +95,7 @@ inline Widget*
 make_widget(FXObject* parent, Args&&... args)
 {
   VALIDATE_PARENT(parent);
-  return new Widget(static_cast<Parent*>(parent), std::forward<Args>(args)...);
+  return make_tracked<Widget>(parent, static_cast<Parent*>(parent), std::forward<Args>(args)...);
 }
 
 template<typename T, typename U>
@@ -402,6 +414,7 @@ public:
   }
   long callBack(FXObject* wgt, FXSelector, void*)
   {
+    foxtk_registry::CallbackScope scope;
     long result = 0;
     if (this->callback)
       result = this->callback(as_raw<FXWindow>(wgt), this->context);
@@ -442,10 +455,24 @@ public:
   }
   long onClose(FXObject* wgt, FXSelector, void*)
   {
-    if (callback)
-      return callback(as_raw<FXWindow>(wgt), context);
-    // Returning false lets FXTopWindow::close() proceed.
-    return 0;
+    auto* window = as_raw<FXWindow>(wgt);
+    auto generation = foxtk_registry::begin_close(window);
+    if (!generation)
+      return 0;
+    long result = 0;
+    {
+      foxtk_registry::CallbackScope scope;
+      if (callback)
+        result = callback(window, context);
+    }
+    const bool requested =
+      foxtk_registry::take_close_requested(window, generation);
+    foxtk_registry::end_close(window, generation);
+    if (requested || result == 0) {
+      foxtk_registry::invalidate_subtree(window);
+      return 0;
+    }
+    return 1;
   }
 };
 
@@ -492,6 +519,7 @@ public:
   }
   long onTimeout(FXObject* app, FXSelector, void* ctx)
   {
+    foxtk_registry::CallbackScope scope;
     long result = 0;
     running = true;
     if (this->callback) {
@@ -564,6 +592,7 @@ public:
   }
   long onChore(FXObject* app, FXSelector, void*)
   {
+    foxtk_registry::CallbackScope scope;
     long result = 0;
     running = true;
     if (callback)
@@ -597,6 +626,123 @@ CChoreMap[] = {
   FXMAPFUNC(SEL_CHORE, CChore::SEL_CHORE, CChore::onChore),
 };
 FXIMPLEMENT(CChore, FXObject, CChoreMap, ARRAYNUMBER(CChoreMap))
+
+class CCloseRequest : public FXObject
+{
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+  FXDECLARE(CCloseRequest)
+#pragma GCC diagnostic pop
+protected:
+  CCloseRequest() {}
+
+private:
+  FXWindow* window = nullptr;
+  foxtk_registry::Generation generation = 0;
+
+public:
+  enum
+  {
+    SEL_CHORE
+  };
+  CCloseRequest(FXWindow* window, foxtk_registry::Generation generation)
+    : window(window)
+    , generation(generation)
+  {
+  }
+  long onChore(FXObject*, FXSelector, void*)
+  {
+    foxtk_registry::deferred_finished(window, generation);
+    if (foxtk_registry::is_alive(window, generation)
+        && foxtk_registry::registry().callback_depth == 0) {
+      foxtk_registry::close_window_now(window);
+    }
+    delete this;
+    return 1;
+  }
+};
+
+FXDEFMAP(CCloseRequest)
+CCloseRequestMap[] = {
+  FXMAPFUNC(SEL_CHORE, CCloseRequest::SEL_CHORE, CCloseRequest::onChore),
+};
+FXIMPLEMENT(CCloseRequest, FXObject, CCloseRequestMap, ARRAYNUMBER(CCloseRequestMap))
+
+} // namespace
+
+namespace foxtk_registry {
+
+void
+defer_close(FXWindow* window)
+{
+  if (!window)
+    return;
+  auto generation = acquire(window);
+  if (!generation)
+    return;
+  auto existing = registry().deferred.find(window);
+  if (existing != registry().deferred.end()
+      && existing->second == generation)
+    return;
+  auto* app = window->getApp();
+  if (!app)
+    return;
+  auto* request = new CCloseRequest(window, generation);
+  app->addChore(request, CCloseRequest::SEL_CHORE, request);
+  registry().deferred[window] = generation;
+}
+
+void
+defer_requested_closes()
+{
+  std::vector<std::pair<FXWindow*, Generation>> requests;
+  for (const auto& entry : registry().close_requested) {
+    if (!registry().closing.count(entry.first))
+      requests.push_back(entry);
+  }
+  for (const auto& request : requests) {
+    auto it = registry().close_requested.find(request.first);
+    if (it == registry().close_requested.end()
+        || it->second != request.second)
+      continue;
+    if (!is_alive(request.first, request.second)) {
+      registry().close_requested.erase(it);
+      continue;
+    }
+    defer_close(request.first);
+  }
+}
+
+void
+close_window_now(FXWindow* window)
+{
+  if (!window)
+    return;
+  auto* shell = dynamic_cast<FXTopWindow*>(window->getShell());
+  if (!shell)
+    return;
+  auto generation = acquire(shell);
+  if (!generation)
+    return;
+  if (registry().closing.count(shell)) {
+    registry().close_requested[shell] = generation;
+    return;
+  }
+  if (registry().callback_depth > 0) {
+    registry().close_requested[shell] = generation;
+    return;
+  }
+  registry().closing[shell] = generation;
+  invalidate_subtree(shell);
+  clear_wrapper_target(shell);
+  shell->close(FALSE);
+  end_close(shell, generation);
+  registry().close_requested.erase(shell);
+}
+
+} // namespace foxtk_registry
+
+namespace {
 
 class CWakeup : public FXObject
 {
@@ -688,6 +834,7 @@ public:
   }
   long onInput(FXObject* target, FXSelector, void*)
   {
+    foxtk_registry::CallbackScope scope;
 #ifndef _WIN32
     char bytes[128];
     for (;;) {
@@ -755,6 +902,7 @@ public:
   }
   long callBack(FXObject* wgt, FXSelector sel, void* ptr)
   {
+    foxtk_registry::CallbackScope scope;
     long result = 0;
     if (this->callback) {
       int x = 0;
@@ -983,13 +1131,37 @@ extern "C"
   // BASE WIDGETS
   // ============================================================================
   //~ FXObject.h
+  uint64_t FXObject_acquire(FXObject* self)
+  {
+    return foxtk_registry::acquire(self);
+  }
+  unsigned char FXObject_is_alive(FXObject* self, uint64_t generation)
+  {
+    return foxtk_registry::is_alive(self, generation) ? 1 : 0;
+  }
   void FXObject_delete(FXObject* self)
   {
-    // Plain FOX widgets don't own or free their target — free a
-    // wrapper-owned one (set via FXWindow_set_target /
-    // FXCanvas_set_mouse_callback) before destroying the widget itself,
-    // or it leaks. See CWrapperTarget above.
-    clear_wrapper_target(dynamic_cast<FXWindow*>(self));
+    if (!self) {
+      return;
+    }
+    if (auto* window = dynamic_cast<FXWindow*>(self)) {
+      if (foxtk_registry::registry().closing.count(window)
+          || foxtk_registry::registry().callback_depth > 0) {
+        foxtk_registry::request_close(window);
+        return;
+      }
+      auto generation = foxtk_registry::begin_close(window);
+      if (!generation) {
+        return;
+      }
+      foxtk_registry::invalidate_subtree(window);
+      clear_wrapper_target(window);
+      delete self;
+      foxtk_registry::end_close(window, generation);
+      foxtk_registry::registry().close_requested.erase(window);
+      return;
+    }
+    foxtk_registry::invalidate(self);
     delete self;
   }
 
@@ -1147,6 +1319,16 @@ extern "C"
       shell->setTitle(title);
     }
   }
+  void FXWindow_set_shown(FXWindow* self, unsigned char shown)
+  {
+    if (self) {
+      if (shown) {
+        self->show();
+      } else {
+        self->hide();
+      }
+    }
+  }
   void FXWindow_grab(FXWindow* self)
   {
     if (self) {
@@ -1161,12 +1343,7 @@ extern "C"
   }
   void FXWindow_close_shell(FXWindow* self)
   {
-    if (!self) {
-      return;
-    }
-    if (auto* shell = dynamic_cast<FXTopWindow*>(self->getShell())) {
-      shell->close(FALSE);
-    }
+    foxtk_registry::request_close(self);
   }
   void FXWindow_set_frame_style(FXWindow* self, unsigned style)
   {
@@ -1217,6 +1394,10 @@ extern "C"
   {
     self->setLayoutHints(val);
   }
+  unsigned FXWindow_get_layout_hints(const FXWindow* self)
+  {
+    return self ? self->getLayoutHints() : 0;
+  }
   void FXWindow_disable(FXWindow* self)
   {
     self->disable();
@@ -1258,7 +1439,7 @@ extern "C"
   //~ FXApp.h
   FXApp* FXApp_new(const char* name, const char* vendor, int argc, char** argv)
   {
-    auto app = new FXApp(name, vendor);
+    auto app = make_tracked<FXApp>(nullptr, name, vendor);
     app->init(argc, argv);
     return app;
   }
@@ -1657,6 +1838,10 @@ extern "C"
   {
     return make_widget<FXPrintDialog, FXWindow>(owner, title);
   }
+  unsigned FXPrintDialog_execute(FXPrintDialog* self)
+  {
+    return self ? self->execute() : 0;
+  }
 
   //~ FXTriStateButton.h
   FXTriStateButton* FXTriStateButton_new(FXComposite* prt,
@@ -1686,7 +1871,47 @@ extern "C"
   }
   FXDirList* FXDirList_new(FXComposite* prt)
   {
-    return make_widget<FXDirList, FXComposite>(prt);
+    return make_widget<FXDirList, FXComposite>(
+        prt,
+        nullptr,
+        0,
+        TREELIST_SHOWS_LINES | TREELIST_SHOWS_BOXES | TREELIST_BROWSESELECT |
+            LAYOUT_FILL_X | LAYOUT_FILL_Y);
+  }
+  void FXDirList_set_directory(FXDirList* self, const char* path)
+  {
+    if (self && path) {
+      self->setDirectory(path);
+    }
+  }
+  const char* FXDirList_get_directory(const FXDirList* self)
+  {
+    return self ? string_result(self->getDirectory()) : "";
+  }
+  const char* FXDirList_get_current_path(const FXDirList* self)
+  {
+    if (!self || !self->getCurrentItem()) {
+      return "";
+    }
+    return string_result(self->getItemPathname(self->getCurrentItem()));
+  }
+  void FXDirList_set_pattern(FXDirList* self, const char* pattern)
+  {
+    if (self && pattern) {
+      self->setPattern(pattern);
+    }
+  }
+  void FXDirList_set_pattern_text(FXDirList* self, const char* pattern_text)
+  {
+    if (self && pattern_text) {
+      self->setPattern(FXFileSelector::patternFromText(pattern_text));
+    }
+  }
+  void FXDirList_toggle_hidden(FXDirList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXDirList::ID_TOGGLE_HIDDEN), nullptr);
+    }
   }
   FXDirSelector* FXDirSelector_new(FXComposite* prt)
   {
@@ -1732,7 +1957,116 @@ extern "C"
   }
   FXFileList* FXFileList_new(FXComposite* prt)
   {
-    return make_widget<FXFileList, FXComposite>(prt);
+    return make_widget<FXFileList, FXComposite>(
+        prt,
+        nullptr,
+        0,
+        ICONLIST_BIG_ICONS | ICONLIST_AUTOSIZE | LAYOUT_FILL_X | LAYOUT_FILL_Y);
+  }
+  void FXFileList_set_directory(FXFileList* self, const char* path)
+  {
+    if (self && path) {
+      self->setDirectory(path);
+    }
+  }
+  const char* FXFileList_get_directory(const FXFileList* self)
+  {
+    return self ? string_result(self->getDirectory()) : "";
+  }
+  const char* FXFileList_get_current_file(const FXFileList* self)
+  {
+    return self ? string_result(self->getCurrentFile()) : "";
+  }
+  const char* FXFileList_get_item_pathname(const FXFileList* self, int index)
+  {
+    return self ? string_result(self->getItemPathname(index)) : "";
+  }
+  unsigned char FXFileList_is_item_directory(const FXFileList* self, int index)
+  {
+    return self && self->isItemDirectory(index);
+  }
+  int FXFileList_get_num_items(const FXFileList* self)
+  {
+    return self ? self->getNumItems() : 0;
+  }
+  void FXFileList_set_pattern(FXFileList* self, const char* pattern)
+  {
+    if (self && pattern) {
+      self->setPattern(pattern);
+    }
+  }
+  void FXFileList_set_pattern_text(FXFileList* self, const char* pattern_text)
+  {
+    if (self && pattern_text) {
+      self->setPattern(FXFileSelector::patternFromText(pattern_text));
+    }
+  }
+  void FXFileList_refresh(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_REFRESH), nullptr);
+    }
+  }
+  void FXFileList_set_view(FXFileList* self, int view)
+  {
+    if (!self) {
+      return;
+    }
+    FXSelector selector = FXFileList::ID_SHOW_BIG_ICONS;
+    if (view == 1) {
+      selector = FXFileList::ID_SHOW_MINI_ICONS;
+    } else if (view == 2) {
+      selector = FXFileList::ID_SHOW_DETAILS;
+    }
+    self->handle(self, FXSEL(SEL_COMMAND, selector), nullptr);
+  }
+  void FXFileList_set_sort(FXFileList* self, int sort, unsigned char reverse)
+  {
+    if (!self) {
+      return;
+    }
+    static const FXIconListSortFunc ascending[] = {
+        FXFileList::ascendingCase,
+        FXFileList::ascendingType,
+        FXFileList::ascendingSize,
+        FXFileList::ascendingTime,
+        FXFileList::ascendingUser,
+        FXFileList::ascendingGroup};
+    static const FXIconListSortFunc descending[] = {
+        FXFileList::descendingCase,
+        FXFileList::descendingType,
+        FXFileList::descendingSize,
+        FXFileList::descendingTime,
+        FXFileList::descendingUser,
+        FXFileList::descendingGroup};
+    if (sort < 0 || sort >= static_cast<int>(sizeof(ascending) / sizeof(ascending[0]))) {
+      sort = 0;
+    }
+    self->setSortFunc(reverse ? descending[sort] : ascending[sort]);
+  }
+  void FXFileList_select_all(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_SELECT_ALL), nullptr);
+    }
+  }
+  void FXFileList_deselect_all(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_DESELECT_ALL), nullptr);
+    }
+  }
+  void FXFileList_invert_selection(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_SELECT_INVERSE), nullptr);
+    }
+  }
+  void FXFileList_toggle_hidden(FXFileList* self)
+  {
+    if (self) {
+      self->handle(self, FXSEL(SEL_COMMAND, FXFileList::ID_TOGGLE_HIDDEN), nullptr);
+    }
   }
 
   //~ FXFontDialog.h
@@ -2052,6 +2386,22 @@ extern "C"
   {
     self->setVSpacing(vspacing);
   }
+  void FXTopWindow_set_pad_bottom(FXTopWindow* self, int pad)
+  {
+    self->setPadBottom(pad);
+  }
+  void FXTopWindow_set_pad_left(FXTopWindow* self, int pad)
+  {
+    self->setPadLeft(pad);
+  }
+  void FXTopWindow_set_pad_right(FXTopWindow* self, int pad)
+  {
+    self->setPadRight(pad);
+  }
+  void FXTopWindow_set_pad_top(FXTopWindow* self, int pad)
+  {
+    self->setPadTop(pad);
+  }
   void FXTopWindow_set_icon(FXTopWindow* self, FXIcon* icon)
   {
     if (self) {
@@ -2210,6 +2560,10 @@ extern "C"
   FXRecentFiles* FXRecentFiles_new(FXApp* app)
   {
     return make_widget<FXRecentFiles, FXApp>(app);
+  }
+  FXApp* FXRecentFiles_get_app(const FXRecentFiles* self)
+  {
+    return self ? self->getApp() : nullptr;
   }
   int FXRecentFiles_get_max_files(const FXRecentFiles* self)
   {
@@ -2404,6 +2758,18 @@ extern "C"
   {
     return self ? self->getCursorColumn() : 0;
   }
+  void FXText_set_cursor_pos(FXText* self, int position)
+  {
+    if (self) {
+      self->setCursorPos(position);
+    }
+  }
+  void FXText_make_position_visible(FXText* self, int position)
+  {
+    if (self) {
+      self->makePositionVisible(position);
+    }
+  }
   unsigned char FXText_is_modified(const FXText* self)
   {
     return self && self->isModified();
@@ -2418,6 +2784,18 @@ extern "C"
   {
     if (self) {
       self->setTabColumns(columns);
+    }
+  }
+  void FXText_set_show_active(FXText* self, unsigned char show)
+  {
+    if (self) {
+      FXuint style = self->getTextStyle();
+      if (show) {
+        style |= TEXT_SHOWACTIVE;
+      } else {
+        style &= ~TEXT_SHOWACTIVE;
+      }
+      self->setTextStyle(style);
     }
   }
   unsigned FXText_get_style(const FXText* self)
@@ -2486,6 +2864,27 @@ extern "C"
   FXTextField* FXTextField_new(FXComposite* prt)
   {
     return make_widget<FXTextField, FXComposite>(prt, 8);
+  }
+  FXTextField* FXTextField_new_cursor(FXComposite* prt, FXText* text, unsigned char column)
+  {
+    return make_widget<FXTextField, FXComposite>(
+        prt,
+        7,
+        text,
+        column ? FXText::ID_CURSOR_COLUMN : FXText::ID_CURSOR_ROW,
+        TEXTFIELD_READONLY | FRAME_SUNKEN | JUSTIFY_RIGHT | LAYOUT_RIGHT | LAYOUT_CENTER_Y,
+        0,
+        0,
+        0,
+        0,
+        2,
+        2,
+        1,
+        1);
+  }
+  void FXTextField_set_num_columns(FXTextField* self, int columns)
+  {
+    self->setNumColumns(columns);
   }
   void FXTextField_set_editable(FXTextField* self, unsigned char val)
   {
@@ -2715,6 +3114,44 @@ extern "C"
   {
     self->setVSpacing(val);
   }
+  void FXPacker_set_pad_bottom(FXPacker* self, int pad)
+  {
+    self->setPadBottom(pad);
+  }
+  void FXPacker_set_pad_left(FXPacker* self, int pad)
+  {
+    self->setPadLeft(pad);
+  }
+  void FXPacker_set_pad_right(FXPacker* self, int pad)
+  {
+    self->setPadRight(pad);
+  }
+  void FXPacker_set_pad_top(FXPacker* self, int pad)
+  {
+    self->setPadTop(pad);
+  }
+  void FXPacker_set_frame_style(FXPacker* self, unsigned style)
+  {
+    self->setFrameStyle(style);
+  }
+  void FXPacker_set_uniform_width(FXPacker* self, unsigned char uniform)
+  {
+    FXuint hints = self->getPackingHints();
+    if (uniform)
+      hints |= PACK_UNIFORM_WIDTH;
+    else
+      hints &= ~PACK_UNIFORM_WIDTH;
+    self->setPackingHints(hints);
+  }
+  void FXPacker_set_uniform_height(FXPacker* self, unsigned char uniform)
+  {
+    FXuint hints = self->getPackingHints();
+    if (uniform)
+      hints |= PACK_UNIFORM_HEIGHT;
+    else
+      hints &= ~PACK_UNIFORM_HEIGHT;
+    self->setPackingHints(hints);
+  }
 
   //~ FXMatrix.h
   FXMatrix* FXMatrix_new(FXComposite* prt, int rows, unsigned opts)
@@ -2844,7 +3281,7 @@ extern "C"
   //~ FXDockTitle.h
   FXDockTitle* FXDockTitle_new(FXDockBar* bar, const char* title)
   {
-    return new FXDockTitle(bar, title);
+    return make_tracked<FXDockTitle>(bar, bar, title);
   }
   void FXDockTitle_set_justify(FXDockTitle* self, unsigned justify)
   {
@@ -3274,10 +3711,13 @@ extern "C"
                                      FXTreeItem* parent,
                                      const char* text)
   {
-    return self->appendItem(parent, text);
+    auto* item = self->appendItem(parent, text);
+    foxtk_registry::register_new(item, self);
+    return item;
   }
   void FXTreeList_clear_items(FXTreeList* self)
   {
+    foxtk_registry::invalidate_owned(self);
     self->clearItems();
   }
 
@@ -3288,6 +3728,7 @@ extern "C"
   }
   void FXTable_set_table_size(FXTable* self, int nr, int nc)
   {
+    foxtk_registry::invalidate_owned(self);
     self->setTableSize(nr, nc);
   }
   void FXTable_set_item_text(FXTable* self, int r, int c, const char* text)
@@ -3506,6 +3947,12 @@ extern "C"
     wgt->setMenu(pop);
     return wgt;
   }
+  void FXMenuButton_set_icon(FXMenuButton* self, FXIcon* icon)
+  {
+    if (self) {
+      self->setIcon(icon);
+    }
+  }
   void FXMenuButton_set_style(FXMenuButton* self, FXuint style)
   {
     self->setButtonStyle(style);
@@ -3541,6 +3988,10 @@ extern "C"
   FXMenuCascade* FXMenuCascade_new(FXComposite* prt, const char* text)
   {
     return make_widget<FXMenuCascade, FXComposite>(prt, text);
+  }
+  void FXMenuCascade_set_menu(FXMenuCascade* self, FXPopup* menu)
+  {
+    self->setMenu(menu);
   }
 
   //~ FXMenuRadio.h
@@ -3586,6 +4037,12 @@ extern "C"
   {
     if (self) {
       self->setIcon(icon);
+    }
+  }
+  void FXMenuCommand_set_text(FXMenuCommand* self, const char* text)
+  {
+    if (self && text) {
+      self->setText(text);
     }
   }
   void FXMenuCommand_set_accel_text(FXMenuCommand* self, const char* text)
@@ -3690,13 +4147,13 @@ extern "C"
   //~ FXToolBarGrip.h
   FXToolBarGrip* FXToolBarGrip_new(FXToolBar* toolbar)
   {
-    return new FXToolBarGrip(toolbar);
+    return make_tracked<FXToolBarGrip>(toolbar, toolbar);
   }
 
   //~ FXToolBarTab.h
   FXToolBarTab* FXToolBarTab_new(FXToolBar* toolbar)
   {
-    return new FXToolBarTab(toolbar);
+    return make_tracked<FXToolBarTab>(toolbar, toolbar);
   }
 
   //~ FXBitmap.h
@@ -3738,7 +4195,7 @@ extern "C"
   }
   FXIcon* FXGIFIcon_new(FXApp* app, const unsigned char* pixels, unsigned size)
   {
-    auto icon = new FXGIFIcon(app);
+    auto icon = make_tracked<FXGIFIcon>(app, app);
     if (pixels && size) {
       FXMemoryStream stream;
       stream.open(FXStreamLoad, size, const_cast<FXuchar*>(pixels));
@@ -3749,7 +4206,7 @@ extern "C"
   }
   FXIcon* FXBMPIcon_new(FXApp* app, const unsigned char* pixels, unsigned size)
   {
-    auto icon = new FXBMPIcon(app);
+    auto icon = make_tracked<FXBMPIcon>(app, app);
     if (pixels && size) {
       FXMemoryStream stream;
       stream.open(FXStreamLoad, size, const_cast<FXuchar*>(pixels));
@@ -3804,7 +4261,7 @@ extern "C"
   //~ FXMDIChild.h
   FXMDIChild* FXMDIChild_new(FXMDIClient* client, const char* title)
   {
-    return new FXMDIChild(client, title);
+    return make_tracked<FXMDIChild>(client, client, title);
   }
 
   //~ FXMDIClient.h
@@ -3852,6 +4309,26 @@ extern "C"
   //~ FXTableItem.h
   FXTableItem* FXTableItem_new(FXTable* tbl, const char* text)
   {
-    return new FXTableItem(text, nullptr, tbl);
+    return make_tracked<FXTableItem>(tbl, text, nullptr, tbl);
+  }
+  FXApp* FXTableItem_get_app(const FXTableItem* self)
+  {
+    if (!self) {
+      return nullptr;
+    }
+    auto* object = const_cast<FXTableItem*>(self);
+    auto it = foxtk_registry::registry().records.find(object);
+    if (it == foxtk_registry::registry().records.end()) {
+      return nullptr;
+    }
+    auto* owner = it->second.owner;
+    auto generation = it->second.generation;
+    if (!owner || !foxtk_registry::is_alive(object, generation)) {
+      return nullptr;
+    }
+    if (auto* id = dynamic_cast<FXId*>(owner)) {
+      return id->getApp();
+    }
+    return dynamic_cast<FXApp*>(owner);
   }
 }

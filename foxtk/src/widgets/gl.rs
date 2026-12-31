@@ -9,14 +9,7 @@ impl GLVisual {
     }
 }
 
-impl_widget!(
-    GLCanvas,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(GLCanvas, IdExt, DrawableExt, WindowExt);
 impl GLCanvas {
     pub fn new(parent: &impl CompositeExt, visual: &GLVisual) -> Self {
         unsafe {
@@ -28,14 +21,7 @@ impl GLCanvas {
     }
 }
 
-impl_widget!(
-    GLViewer,
-    IdExt,
-    FrameExt,
-    DrawableExt,
-    WindowExt,
-    CompositeExt
-);
+impl_widget!(GLViewer, IdExt, DrawableExt, WindowExt);
 impl GLViewer {
     pub fn new(parent: &impl CompositeExt, visual: &GLVisual) -> Self {
         unsafe {

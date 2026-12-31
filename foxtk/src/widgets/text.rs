@@ -5,11 +5,10 @@ use foxtk_sys::*;
 impl_widget!(
     StatusBar,
     IdExt,
-    FrameExt,
     DrawableExt,
     WindowExt,
-    CompositeExt,
-    PackerExt
+    PackerExt,
+    CompositeExt
 );
 impl StatusBar {
     pub fn new(parent: &impl CompositeExt) -> Self {
@@ -40,7 +39,7 @@ impl StatusBar {
     }
 }
 
-impl_widget!(Label, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Label, IdExt, DrawableExt, WindowExt, FrameExt);
 impl Label {
     pub fn new(parent: &impl CompositeExt, title: &str) -> Self {
         unsafe {
@@ -108,7 +107,7 @@ impl ProgressBar {
     }
 }
 
-impl_widget!(Text, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(Text, IdExt, DrawableExt, WindowExt);
 impl Text {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXText_new(parent.as_raw() as *mut FXComposite)) }
@@ -127,6 +126,12 @@ impl Text {
     pub fn cursor_column(&self) -> i32 {
         unsafe { FXText_cursor_column(self.as_raw()) }
     }
+    pub fn set_cursor_pos(&self, position: i32) {
+        unsafe { FXText_set_cursor_pos(self.as_raw(), position) }
+    }
+    pub fn make_position_visible(&self, position: i32) {
+        unsafe { FXText_make_position_visible(self.as_raw(), position) }
+    }
     pub fn is_modified(&self) -> bool {
         unsafe { FXText_is_modified(self.as_raw()) != 0 }
     }
@@ -135,6 +140,9 @@ impl Text {
     }
     pub fn set_tab_columns(&self, columns: i32) {
         unsafe { FXText_set_tab_columns(self.as_raw(), columns) }
+    }
+    pub fn set_show_active(&self, show: bool) {
+        unsafe { FXText_set_show_active(self.as_raw(), show as u8) }
     }
     pub fn style(&self) -> u32 {
         unsafe { FXText_get_style(self.as_raw()) }
@@ -183,23 +191,48 @@ impl Text {
     }
 }
 
-impl_widget!(TextField, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(TextField, IdExt, DrawableExt, WindowExt, FrameExt);
 impl TextField {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXTextField_new(parent.as_raw() as *mut FXComposite)) }
             .with_selector(Selector::CHANGED)
             .with_layout(Layout::FillX)
     }
+    pub fn cursor_field(parent: &impl CompositeExt, editor: &Text, column: bool) -> Self {
+        unsafe {
+            Self::from_raw(FXTextField_new_cursor(
+                parent.as_raw() as *mut FXComposite,
+                editor.as_raw(),
+                column as u8,
+            ))
+        }
+    }
+    /// Set the preferred visible column count.
+    pub fn set_num_columns(&self, columns: i32) {
+        unsafe { FXTextField_set_num_columns(self.as_raw(), columns) }
+    }
+    pub fn with_num_columns(self, columns: i32) -> Self {
+        self.set_num_columns(columns);
+        self
+    }
+    /// Set the text alignment inside the field.
+    pub fn set_justify(&self, justify: Justify) {
+        unsafe { FXTextField_set_justify(self.as_raw(), justify as u32) }
+    }
+    pub fn with_justify(self, justify: Justify) -> Self {
+        self.set_justify(justify);
+        self
+    }
 }
 
-impl_widget!(StatusLine, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(StatusLine, IdExt, DrawableExt, WindowExt, FrameExt);
 impl StatusLine {
     pub fn new(parent: &impl CompositeExt) -> Self {
         unsafe { Self::from_raw(FXStatusLine_new(parent.as_raw() as *mut FXComposite)) }
     }
 }
 
-impl_widget!(@as SevenSegment, FX7Segment, IdExt, FrameExt, DrawableExt, WindowExt);
+impl_widget!(@as SevenSegment, FX7Segment, IdExt, DrawableExt, WindowExt, FrameExt);
 impl SevenSegment {
     pub fn new(parent: &impl CompositeExt, text: &str) -> Self {
         unsafe {

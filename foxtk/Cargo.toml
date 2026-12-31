@@ -17,6 +17,9 @@ game = []
 [dependencies]
 foxtk-sys = { path = "../foxtk-sys", version = "=0.0.9"}
 paste = { version = "1.0" }
+sysinfo = "0.33"
 
 [dev-dependencies]
 chrono = { version = "0.4" }
+xcap = "0.11"
+image = "0.25"
